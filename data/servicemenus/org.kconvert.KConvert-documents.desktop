@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.presentation;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertPdf;
+
+[Desktop Action kconvertPdf]
+Name=Convert to PDF
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:pdf -- %U

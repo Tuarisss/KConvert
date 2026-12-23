@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=audio/*;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertMp3;kconvertWav;kconvertFlac;
+
+[Desktop Action kconvertMp3]
+Name=Convert to MP3
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp3 -- %U
+
+[Desktop Action kconvertWav]
+Name=Convert to WAV
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:wav -- %U
+
+[Desktop Action kconvertFlac]
+Name=Convert to FLAC
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:flac -- %U

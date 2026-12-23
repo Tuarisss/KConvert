@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=KConvert
+GenericName=File Converter
+Comment=Convert and compress local files without replacing originals
+Exec=kconvert -- %U
+Icon=org.kconvert.KConvert
+Terminal=false
+Categories=Qt;KDE;Utility;
+Keywords=convert;compress;file;size;image;video;audio;PDF;3D;
+StartupNotify=true

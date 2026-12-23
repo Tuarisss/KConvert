@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert Compression
+MimeType=audio/*;
+X-KDE-Submenu=Compress with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertCompressAudio01000;kconvertCompressAudio05000;kconvertCompressAudio10000;kconvertCompressAudioZCustom;
+
+[Desktop Action kconvertCompressAudio01000]
+Name=MP3 ≤ 1 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp3 --target-bytes 1000000 -- %U
+
+[Desktop Action kconvertCompressAudio05000]
+Name=MP3 ≤ 5 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp3 --target-bytes 5000000 -- %U
+
+[Desktop Action kconvertCompressAudio10000]
+Name=MP3 ≤ 10 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp3 --target-bytes 10000000 -- %U
+
+[Desktop Action kconvertCompressAudioZCustom]
+Name=Custom size...
+Icon=org.kconvert.KConvert
+Exec=kconvert --compress-options -- %U

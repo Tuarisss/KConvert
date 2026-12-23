@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/pdf;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertPdf00AllPng;kconvertPdf01AllJpg;kconvertPdf10FirstPng;kconvertPdf11FirstJpg;
+
+[Desktop Action kconvertPdf00AllPng]
+Name=All pages to PNG
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:pdf-all-png -- %U
+
+[Desktop Action kconvertPdf01AllJpg]
+Name=All pages to JPEG
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:pdf-all-jpg -- %U
+
+[Desktop Action kconvertPdf10FirstPng]
+Name=First page to PNG
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:pdf-png -- %U
+
+[Desktop Action kconvertPdf11FirstJpg]
+Name=First page to JPEG
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:pdf-jpg -- %U

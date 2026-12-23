@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=video/*;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertMp4;kconvertWebm;kconvertExtractAudio;
+
+[Desktop Action kconvertMp4]
+Name=Convert to MP4
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp4 -- %U
+
+[Desktop Action kconvertWebm]
+Name=Convert to WebM
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:webm -- %U
+
+[Desktop Action kconvertExtractAudio]
+Name=Extract audio to MP3
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp3 -- %U

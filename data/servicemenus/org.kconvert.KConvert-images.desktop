@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=image/*;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertJpeg;kconvertPng;kconvertWebp;kconvertAvif;
+
+[Desktop Action kconvertJpeg]
+Name=Convert to JPEG
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:jpeg -- %U
+
+[Desktop Action kconvertPng]
+Name=Convert to PNG
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:png -- %U
+
+[Desktop Action kconvertWebp]
+Name=Convert to WebP
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:webp -- %U
+
+[Desktop Action kconvertAvif]
+Name=Convert to AVIF
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:avif -- %U

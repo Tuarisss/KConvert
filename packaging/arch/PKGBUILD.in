@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Generated for pinned upstream @SOURCE_COMMIT@ by packaging/arch/build.sh.
+# This is the native package build recipe, not an AUR submission.
+pkgname=kconvert
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Native KDE Plasma file converter and strict target-size compressor'
+arch=('x86_64')
+@URL_LINE@
+license=('GPL-3.0-or-later')
+depends=(
+  'glibc>=@GLIBC_MIN@'
+  'libgcc'
+  'libstdc++>=@LIBSTDCPP_MIN@'
+  'qt6-base>=@QT_MIN@'
+  'kio>=@KIO_MIN@'
+  'kcoreaddons>=@KCOREADDONS_MIN@'
+  'lib3mf>=@LIB3MF_MIN@'
+  '@LIBZIP_ABI@'
+  'coreutils'
+  'hicolor-icon-theme'
+  'shared-mime-info'
+)
+makedepends=('cmake' 'ninja' 'extra-cmake-modules')
+optdepends=(
+  'imagemagick: still image and camera RAW conversion and compression'
+  'ffmpeg: video and audio conversion and compression'
+  'libjpeg-turbo: JPEG delegate for ImageMagick'
+  'dolphin: file manager context menu integration'
+  'plasma-desktop: desktop Folder View context menu integration'
+  'poppler: pdftoppm/pdfinfo for first-page or all-page PDF image export and first-page JPEG compression'
+  'libreoffice-fresh: office document export to PDF (alternative to libreoffice-still)'
+  'libreoffice-still: office document export to PDF (alternative to libreoffice-fresh)'
+  'blender: geometry-only OBJ, PLY and related mesh conversions'
+  'libheif: HEIC and AVIF delegates for ImageMagick'
+  'libwebp: WebP delegate for ImageMagick'
+  'libtiff: TIFF delegate for ImageMagick'
+  'libjxl: JPEG XL delegate for ImageMagick'
+  'libraw: supported camera RAW decoding through ImageMagick'
+  'openjpeg2: JPEG 2000 input delegate for ImageMagick'
+)
+conflicts=('kconvert-bin')
+options=('!debug')
+source=("KConvert-${pkgver}-source.tar.gz")
+sha256sums=('@SOURCE_SHA256@')
+
+build() {
+  cmake -S "$srcdir/KConvert-$pkgver" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_TESTING=OFF
+  cmake --build "$srcdir/build"
+}
+
+check() {
+  QT_QPA_PLATFORM=offscreen "$srcdir/build/kconvert" --version
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  test -x "$pkgdir/usr/bin/kconvert"
+  test -x "$pkgdir/usr/bin/kconvert-pdf-pages"
+  test -x "$pkgdir/usr/bin/kconvert-mesh3mf"
+  install -Dm644 "$srcdir/KConvert-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$srcdir/KConvert-$pkgver/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

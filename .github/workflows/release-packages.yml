@@ -1,0 +1,186 @@
+name: Build release candidates (no publication)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact source release version
+        required: true
+        default: '0.1.2'
+        type: string
+      source_sha:
+        description: Full, immutable source commit SHA (not a branch)
+        required: true
+        type: string
+      maintainer:
+        description: Optional public package maintainer contact, Name <email>
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Export pinned source and KDE Store archives
+    runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.export.outputs.sha256 }}
+      epoch: ${{ steps.export.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: export
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse --verify "$SOURCE_SHA^{commit}")" == "$SOURCE_SHA" ]]
+          temp=$(mktemp -d)
+          trap 'git worktree remove --force "$temp/source"; rmdir "$temp"' EXIT
+          git worktree add --detach "$temp/source" "$SOURCE_SHA"
+          mkdir -p "$GITHUB_WORKSPACE/release-input"
+          bash "$temp/source/scripts/package.sh" "$VERSION" "$GITHUB_WORKSPACE/release-input"
+          cd "$GITHUB_WORKSPACE/release-input"
+          sha256sum --check SHA256SUMS
+          digest=$(sha256sum "KConvert-$VERSION-source.tar.gz" | cut -d' ' -f1)
+          epoch=$(git -C "$temp/source" show -s --format=%ct HEAD)
+          printf 'sha256=%s\nepoch=%s\n' "$digest" "$epoch" >> "$GITHUB_OUTPUT"
+          printf 'Source commit: %s\nVersion: %s\nSource SHA-256: %s\nSource timestamp: %s\n' \
+            "$SOURCE_SHA" "$VERSION" "$digest" "$epoch" > SOURCE-PROVENANCE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kconvert-release-source
+          path: release-input/
+          if-no-files-found: error
+
+  packages:
+    name: Native package (${{ matrix.flavor }})
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: arch
+            image: docker.io/library/archlinux@sha256:9ab5aada7a50a0605f5ec839d8f8ea9213b64739cc9a0e4785d63f3b076eff28
+          - flavor: debian13
+            image: docker.io/library/debian@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
+          - flavor: ubuntu26.04
+            image: docker.io/library/ubuntu@sha256:59ece4bf6b7ecc5850550e13c2703fd252715fa4b0108bddb402651f68274c4c
+          - flavor: fedora44
+            image: registry.fedoraproject.org/fedora@sha256:6f6a5b031b043e6fb49b8034eed2728ae6d9954bb776da574e37c9281cdf89f7
+          - flavor: tumbleweed
+            image: registry.opensuse.org/opensuse/tumbleweed@sha256:6d0db11a267f1d89916705ef0aec256a83fc1bce4cc345dc8f3da229ff3e670c
+    steps:
+      # Packaging scripts are from the invoking ref. Only application source is
+      # from the pinned input commit; no branch/tag is written by this workflow.
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kconvert-release-source
+          path: release-input
+      - name: Build and verify installed package in disposable official image
+        shell: bash
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          DISTRO_IMAGE: ${{ matrix.image }}
+          KCONVERT_VERSION: ${{ inputs.version }}
+          KCONVERT_SOURCE_SHA: ${{ inputs.source_sha }}
+          KCONVERT_SOURCE_SHA256: ${{ needs.source.outputs.sha256 }}
+          SOURCE_DATE_EPOCH: ${{ needs.source.outputs.epoch }}
+          KCONVERT_PACKAGER: ${{ inputs.maintainer }}
+          DEB_MAINTAINER: ${{ inputs.maintainer }}
+          KCONVERT_UPSTREAM_URL: ${{ github.server_url }}/${{ github.repository }}
+          KCONVERT_RELEASE_CONTAINER: 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/release-output"
+          (cd release-input && sha256sum --check SHA256SUMS)
+          docker pull --platform linux/amd64 "$DISTRO_IMAGE"
+          docker image inspect "$DISTRO_IMAGE" > release-output/CONTAINER-IMAGE.json
+          docker run --rm --platform linux/amd64 \
+            -e KCONVERT_RELEASE_CONTAINER -e KCONVERT_VERSION -e KCONVERT_SOURCE_SHA \
+            -e KCONVERT_SOURCE_SHA256 -e SOURCE_DATE_EPOCH -e KCONVERT_PACKAGER \
+            -e DEB_MAINTAINER -e KCONVERT_UPSTREAM_URL \
+            -v "$PWD/packaging:/recipes:ro" -v "$PWD/release-input:/input:ro" \
+            -v "$PWD/release-output:/out:rw" \
+            "$DISTRO_IMAGE" bash /recipes/build-container.sh "$FLAVOR" 2>&1 | tee release-output/build.log
+          test -s release-output/BUILD-ENV.txt
+          (cd release-output && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kconvert-package-${{ matrix.flavor }}
+          path: release-output/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: kconvert-build-failure-${{ matrix.flavor }}
+          path: release-output/
+          if-no-files-found: ignore
+
+  candidates:
+    name: Collect verified release candidates
+    needs: [source, packages]
+    if: always() && needs.source.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kconvert-release-source
+          path: source
+      - uses: actions/download-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          pattern: kconvert-package-*
+          path: packages
+      - name: Verify and collect available packages
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          PACKAGE_RESULT: ${{ needs.packages.result }}
+        run: |
+          set -euo pipefail
+          mkdir -p candidates/provenance
+          (cd source && sha256sum --check SHA256SUMS)
+          cp source/*.tar.gz candidates/
+          cp source/SOURCE-PROVENANCE.txt candidates/provenance/
+          printf 'Native package jobs: %s\n' "$PACKAGE_RESULT" > candidates/BUILD-STATUS.txt
+          for flavor in arch debian13 ubuntu26.04 fedora44 tumbleweed; do
+            dir="packages/kconvert-package-$flavor"
+            if [[ ! -s "$dir/BUILD-ENV.txt" ]]; then
+              printf '%s: NOT BUILT OR NOT VERIFIED\n' "$flavor" >> candidates/BUILD-STATUS.txt
+              continue
+            fi
+            (cd "$dir" && sha256sum --check SHA256SUMS)
+            mkdir -p "candidates/provenance/$flavor"
+            cp -a "$dir/." "candidates/provenance/$flavor/"
+            # Preserve the original job manifest as evidence; packages are moved
+            # into the top-level candidates directory, covered by its manifest.
+            mv "candidates/provenance/$flavor/SHA256SUMS" "candidates/provenance/$flavor/ORIGINAL-ARTIFACT-SHA256SUMS.txt"
+            found=0
+            while IFS= read -r -d '' artifact; do
+              test ! -e "candidates/$(basename "$artifact")"
+              cp "$artifact" candidates/
+              rm "candidates/provenance/$flavor/$(basename "$artifact")"
+              found=1
+            done < <(find "$dir" -maxdepth 1 -type f \( -name '*.pkg.tar.zst' -o -name '*.deb' -o -name '*.rpm' -o -name '*-arch-x86_64-bin.tar.gz' \) -print0)
+            [[ "$found" == 1 ]]
+            printf '%s: VERIFIED candidate(s) included\n' "$flavor" >> candidates/BUILD-STATUS.txt
+          done
+          (cd candidates && find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cat candidates/BUILD-STATUS.txt
+          cat candidates/BUILD-STATUS.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KConvert-${{ inputs.version }}-release-candidates
+          path: candidates/
+          if-no-files-found: error

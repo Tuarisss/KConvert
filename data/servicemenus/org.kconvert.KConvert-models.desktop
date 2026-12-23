@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=model/stl;application/sla;model/obj;application/x-wavefront-obj;model/ply;application/x-ply;model/3mf;application/vnd.ms-package.3dmanufacturing-3dmodel+xml;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertStl;kconvertObj;kconvertPly;kconvert3mf;
+
+[Desktop Action kconvertStl]
+Name=Convert geometry to STL
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:stl -- %U
+
+[Desktop Action kconvertObj]
+Name=Convert geometry to OBJ
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:obj -- %U
+
+[Desktop Action kconvertPly]
+Name=Convert geometry to PLY
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:ply -- %U
+
+[Desktop Action kconvert3mf]
+Name=Convert geometry to 3MF
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:3mf -- %U

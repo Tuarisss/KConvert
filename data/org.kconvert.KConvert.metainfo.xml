@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.kconvert.KConvert</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>KConvert</name>
+  <summary>Convert and compress local files from the KDE context menu</summary>
+  <developer id="org.kconvert"><name>KConvert Contributors</name></developer>
+  <description>
+    <p>KConvert is a local file conversion utility for KDE Plasma and Dolphin. Open it from the context menu of a file or from your application launcher to configure a batch of conversions.</p>
+    <p>Select one or more files, choose a supported output format and configure the conversion. Available formats depend on installed conversion tools. Original files are preserved.</p>
+    <p>Quick compression creates JPEG, MP4 or MP3 output under a selected per-file size limit, without opening the settings dialog. Convert any supported PDF into a folder of all rendered pages.</p>
+  </description>
+  <url type="homepage">https://github.com/Tuarisss/KConvert</url>
+  <url type="bugtracker">https://github.com/Tuarisss/KConvert/issues</url>
+  <launchable type="desktop-id">org.kconvert.KConvert.desktop</launchable>
+  <releases>
+    <release version="0.1.2" date="2026-12-24">
+      <description><p>Improve cross-distribution MP3 encoder compatibility and verify context menu actions on different KDE Frameworks versions.</p></description>
+    </release>
+    <release version="0.1.1" date="2026-12-24">
+      <description><p>All-page PDF export, compact size presets including small photo compression, and clarified context menu ordering.</p></description>
+    </release>
+    <release version="0.1.0" date="2026-12-24">
+      <description><p>First public release: local file conversion, strict target-size compression, quick context-menu actions and persistent per-user installation.</p></description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

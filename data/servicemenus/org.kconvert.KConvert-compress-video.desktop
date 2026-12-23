@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert Compression
+MimeType=video/*;
+X-KDE-Submenu=Compress with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertCompressVideo01000;kconvertCompressVideo05000;kconvertCompressVideo10000;kconvertCompressVideoZCustom;
+
+[Desktop Action kconvertCompressVideo01000]
+Name=MP4 ≤ 1 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp4 --target-bytes 1000000 -- %U
+
+[Desktop Action kconvertCompressVideo05000]
+Name=MP4 ≤ 5 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp4 --target-bytes 5000000 -- %U
+
+[Desktop Action kconvertCompressVideo10000]
+Name=MP4 ≤ 10 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mp4 --target-bytes 10000000 -- %U
+
+[Desktop Action kconvertCompressVideoZCustom]
+Name=Custom size...
+Icon=org.kconvert.KConvert
+Exec=kconvert --compress-options -- %U

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/octet-stream;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertZZOpen;
+
+[Desktop Action kconvertZZOpen]
+Name=Convert with options...
+Icon=org.kconvert.KConvert
+Exec=kconvert -- %U

@@ -1,0 +1,38 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert Compression
+MimeType=image/jpeg;image/png;image/webp;image/avif;image/heif;image/heic;image/tiff;image/bmp;image/jxl;image/jp2;image/x-icon;image/vnd.microsoft.icon;image/x-photoshop;image/vnd.adobe.photoshop;image/x-adobe-dng;image/x-canon-cr2;image/x-canon-cr3;image/x-canon-crw;image/x-sony-arw;image/x-sony-srf;image/x-sony-sr2;image/x-nikon-nef;image/x-nikon-nrw;image/x-fuji-raf;image/x-olympus-orf;image/x-panasonic-rw;image/x-panasonic-rw2;image/x-pentax-pef;image/x-sigma-x3f;image/x-xcf;
+X-KDE-Submenu=Compress with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertCompressImage00050;kconvertCompressImage00100;kconvertCompressImage01000;kconvertCompressImage05000;kconvertCompressImage10000;kconvertCompressImageZCustom;
+
+[Desktop Action kconvertCompressImage00050]
+Name=JPEG ≤ 50 KB (may resize)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:jpeg --target-bytes 50000 --allow-downscale -- %U
+
+[Desktop Action kconvertCompressImage00100]
+Name=JPEG ≤ 100 KB (may resize)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:jpeg --target-bytes 100000 --allow-downscale -- %U
+
+[Desktop Action kconvertCompressImage01000]
+Name=JPEG ≤ 1 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:jpeg --target-bytes 1000000 -- %U
+
+[Desktop Action kconvertCompressImage05000]
+Name=JPEG ≤ 5 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:jpeg --target-bytes 5000000 -- %U
+
+[Desktop Action kconvertCompressImage10000]
+Name=JPEG ≤ 10 MB
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:jpeg --target-bytes 10000000 -- %U
+
+[Desktop Action kconvertCompressImageZCustom]
+Name=Custom size...
+Icon=org.kconvert.KConvert
+Exec=kconvert --compress-options -- %U
