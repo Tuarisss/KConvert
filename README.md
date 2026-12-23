@@ -14,7 +14,7 @@ Everything runs locally with your installed conversion engines. No account, uplo
 
 [Install](#installation) · [How to use](#how-to-use) · [Formats](#formats-and-conversion-engines)
 
-[Source repository](https://github.com/Tuarisss/KConvert) · [GitHub releases](https://github.com/Tuarisss/KConvert/releases) · [Report an issue](https://github.com/Tuarisss/KConvert/issues)
+[Source repository](https://github.com/Tuarisss/KConvert) · [GitHub releases](https://github.com/Tuarisss/KConvert/releases) · [KDE Store](https://store.kde.org/p/2385159/) · [Report an issue](https://github.com/Tuarisss/KConvert/issues)
 
 ![Actual Dolphin context menu showing KConvert's JPEG compression shortcuts for 50 KB, 100 KB, 1 MB, 5 MB, 10 MB and custom size](screenshots/context-compress.png)
 
@@ -36,22 +36,36 @@ KConvert targets **Linux with KDE Plasma 6 / KDE Frameworks 6**. Both Dolphin an
 
 ### Native packages — no compilation
 
-Download the package that matches your distribution and architecture from the [release assets](https://github.com/Tuarisss/KConvert/releases) when the verified packages are available. Verify its checksum against the release's SHA-256 checksum list before installing.
+Download the matching package from [KConvert 0.1.2](https://github.com/Tuarisss/KConvert/releases/tag/v0.1.2) and verify its checksum against the release's SHA-256 checksum list before installing.
 
 | Distribution | Package | Status |
 | --- | --- | --- |
-| Arch Linux (x86_64, current runtime) | `kconvert-0.1.2-1-x86_64.pkg.tar.zst` | 0.1.2 native package verified |
-| Debian 13 / Ubuntu with KF6 | Source installation below | Native package verification pending |
-| Fedora KDE | Source installation below | Native package verification pending |
-| openSUSE Tumbleweed / Plasma 6 | Source installation below | Native package verification pending |
+| Arch Linux (x86_64, current runtime) | `kconvert-0.1.2-1-x86_64.pkg.tar.zst` | Verified |
+| Debian 13.8 (amd64) | `kconvert_0.1.2-1.debian13_amd64.deb` | Verified |
+| Ubuntu 26.04.1 LTS (amd64) | `kconvert_0.1.2-1.ubuntu26.04_amd64.deb` | Verified |
+| Fedora 44 (x86_64) | `kconvert-0.1.2-1.fc44.x86_64.rpm` | Verified; same RPM also runtime-tested on Fedora 45 |
+| openSUSE Tumbleweed, snapshot 20261222 (x86_64) | `kconvert-0.1.2-1.tw20261222.x86_64.rpm` | Verified |
 
-On Arch, after downloading the matching 0.1.2 release asset:
+Run the command for your distribution in the directory containing the downloaded package:
 
 ```bash
+# Arch
 sudo pacman -U ./kconvert-0.1.2-1-x86_64.pkg.tar.zst
+
+# Debian 13
+sudo apt install ./kconvert_0.1.2-1.debian13_amd64.deb
+
+# Ubuntu 26.04 LTS
+sudo apt install ./kconvert_0.1.2-1.ubuntu26.04_amd64.deb
+
+# Fedora 44 (also runtime-tested on Fedora 45)
+sudo dnf install ./kconvert-0.1.2-1.fc44.x86_64.rpm
+
+# openSUSE Tumbleweed
+sudo zypper install ./kconvert-0.1.2-1.tw20261222.x86_64.rpm
 ```
 
-The precompiled package requires the matching Arch runtime libraries; do not install it on other distributions. Optional conversion engines are listed below. AUR publication is temporarily unavailable; the verified native binary package is the no-compilation alternative.
+These binary packages require their matching distribution runtime libraries. Do not mix packages from different distributions. Optional conversion engines and platform-specific codec limitations are listed below. The AUR package is not published yet; Arch users can install the native package directly.
 
 > **Upgrading from a different installation method?** Uninstall the old per-user, KDE Store or distribution-package copy first. Keeping two copies installed can show duplicate menu actions.
 
@@ -95,9 +109,9 @@ For optional 3MF mesh support, the build also needs lib3mf 2.x and libzip develo
 
 ### KDE Store
 
-The KDE Store source-install archive, `KConvert-0.1.2-kde-store.tar.gz`, is prepared for publication. It is not published yet.
+KConvert is available on the [KDE Store](https://store.kde.org/p/2385159/). Its source-install archive, `KConvert-0.1.2-kde-store.tar.gz`, is also available on the GitHub release.
 
-Once available, install it in Dolphin through **Settings → Configure Dolphin → Context Menu → Download New Services**. The archive can also be installed locally:
+Install it in Dolphin through **Settings → Configure Dolphin → Context Menu → Download New Services**. The archive can also be installed locally:
 
 ```bash
 servicemenuinstaller install ./KConvert-0.1.2-kde-store.tar.gz
@@ -166,6 +180,15 @@ KConvert uses installed open-source tools instead of bundling every possible cod
 
 Install only the engines you need. See `./scripts/install.sh --dependencies` for package-manager examples appropriate for your distribution.
 
+<details>
+<summary>Native package codec and 3MF notes</summary>
+
+- The optional native **3MF helper** is included in the Arch and Fedora packages. It is not bundled for Debian, Ubuntu or Tumbleweed because their official SDK is too old or unavailable; other supported mesh conversions still work with Blender.
+- **Fedora:** `sudo dnf install ImageMagick-heic` adds the verified AVIF encoder. HEIC writing was unavailable in the tested codec configuration. Fedora's lib3mf 2.2 direct STL reader does not accept ASCII STL; use a binary STL for that workflow.
+- **openSUSE Tumbleweed:** optional H.264 encoding requires the real, signed codec package from the official OpenH264 codec repository. The distribution's placeholder libopenh264 cannot encode. Other locally supported codecs can be used without H.264.
+
+</details>
+
 Important limitations:
 
 - RAW decoding depends on the camera and compression format; this is conversion/development, not a RAW editor. Some animated or multipage image conversions produce a single image. The video pipeline supports animated GIF.
@@ -192,7 +215,10 @@ Use `--help` for current options. For headless operation without a desktop sessi
 
 ## Uninstall
 
-- **Native Arch package:** `sudo pacman -R kconvert`.
+- **Arch:** `sudo pacman -R kconvert`.
+- **Debian / Ubuntu:** `sudo apt remove kconvert`.
+- **Fedora:** `sudo dnf remove kconvert`.
+- **openSUSE Tumbleweed:** `sudo zypper remove kconvert`.
 - **Source installation:** run `./scripts/uninstall.sh` from the source checkout or extracted archive.
 - **KDE Store:** remove KConvert through Dolphin's **Download New Services** interface, or use `servicemenuinstaller uninstall` with the same archive.
 
@@ -200,7 +226,7 @@ Uninstalling removes KConvert's application and context-menu files only. Your or
 
 ## Build from a Git checkout
 
-The public 0.1.2 source contains the complete production application, service-menu assets, and build/install recipes. Its `src/` and `data/` trees match the independently tested internal source candidate `7ac7b69240d7d0d5de24e89de8caaddb273805ad` byte for byte. Internal regression fixtures and verification logs are not included in this compact public tree.
+The public 0.1.2 source contains the complete production application, service-menu assets, and build/install recipes. Its `src/` and `data/` trees match the independently tested internal source revision `7ac7b69240d7d0d5de24e89de8caaddb273805ad` byte for byte. Internal regression fixtures and verification logs are not included in this compact public tree.
 
 The recommended source installation is `./scripts/install.sh` (see [Installation](#installation)). To build manually:
 
@@ -210,7 +236,15 @@ cmake --build build --parallel 2
 ./scripts/install.sh --binary build/kconvert
 ```
 
-The public repository includes the production source, resources and installer. On Arch Linux with Plasma 6, the final 0.1.2 build passed all eight internal CTest suites and real KIO launch checks for both local file and desktop URLs. The verified native package was tested with actual photo, MP3 and multi-page PDF conversions; the per-user update and real desktop URL path also passed. Internal synthetic-fixture tests cover exact byte limits, source preservation, and package installation/update/removal. Native packages are marked tested only after verification on the matching distribution. The screenshots are real Dolphin context menus and Qt dialogs captured against synthetic fixtures in isolated test displays.
+### Release verification
+
+All five native 0.1.2 builds passed the eight internal CTest suites, package-manager installation and runtime smoke checks on their matching distributions. The Fedora 44 RPM also passed a fresh runtime check on Fedora 45.
+
+- **Arch:** verified on the development Plasma 6 system, including real KIO launches for file and desktop URLs, per-user upgrade and actual photo, MP3 and multi-page PDF conversions.
+- **Fedora / Tumbleweed:** actual KIO QAction launches for both URL schemes and native conversion checks in isolated sessions.
+- **Debian / Ubuntu:** KIO menu provider labels and launch arguments, headless conversions, installation and runtime checks in clean distribution environments. A full desktop compositor session was not exercised.
+
+The screenshots above are real Dolphin context menus and Qt dialogs captured against synthetic fixtures in isolated test displays. Exact size caps, source preservation, multi-page PDF folders and installer/update/removal behavior are verified by the internal test suites; graphical desktop behavior was not claimed for every distribution.
 
 ## License and privacy
 
