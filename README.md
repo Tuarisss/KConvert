@@ -40,18 +40,18 @@ Download the package that matches your distribution and architecture from the [r
 
 | Distribution | Package | Status |
 | --- | --- | --- |
-| Arch Linux (x86_64, current runtime) | `kconvert-0.1.2-1-x86_64.pkg.tar.zst` | 0.1.2 rebuild verification pending; 0.1.1 tested |
+| Arch Linux (x86_64, current runtime) | `kconvert-0.1.2-1-x86_64.pkg.tar.zst` | 0.1.2 native package verified |
 | Debian 13 / Ubuntu with KF6 | Source installation below | Native package verification pending |
 | Fedora KDE | Source installation below | Native package verification pending |
 | openSUSE Tumbleweed / Plasma 6 | Source installation below | Native package verification pending |
 
-On Arch, install the 0.1.2 package once the verified release asset is available:
+On Arch, after downloading the matching 0.1.2 release asset:
 
 ```bash
 sudo pacman -U ./kconvert-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
-The precompiled package requires the matching Arch runtime libraries; do not install it on other distributions. Optional conversion engines are listed below. AUR publication is temporarily unavailable; a verified native binary package is the no-compilation alternative.
+The precompiled package requires the matching Arch runtime libraries; do not install it on other distributions. Optional conversion engines are listed below. AUR publication is temporarily unavailable; the verified native binary package is the no-compilation alternative.
 
 > **Upgrading from a different installation method?** Uninstall the old per-user, KDE Store or distribution-package copy first. Keeping two copies installed can show duplicate menu actions.
 
@@ -210,7 +210,7 @@ cmake --build build --parallel 2
 ./scripts/install.sh --binary build/kconvert
 ```
 
-The public repository includes the production source, resources and installer. Release verification uses internal synthetic-fixture tests covering the conversion engines, exact byte limits, source preservation, multi-page PDF folders, KIO service-menu launch, and package installation/update/removal. Native packages are marked tested only after verification on the matching distribution. The screenshots are real Dolphin context menus and Qt dialogs captured against synthetic fixtures in isolated test displays.
+The public repository includes the production source, resources and installer. On Arch Linux with Plasma 6, the final 0.1.2 build passed all eight internal CTest suites and real KIO launch checks for both local file and desktop URLs. The verified native package was tested with actual photo, MP3 and multi-page PDF conversions; the per-user update and real desktop URL path also passed. Internal synthetic-fixture tests cover exact byte limits, source preservation, and package installation/update/removal. Native packages are marked tested only after verification on the matching distribution. The screenshots are real Dolphin context menus and Qt dialogs captured against synthetic fixtures in isolated test displays.
 
 ## License and privacy
 
