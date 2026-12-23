@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/vnd.ms-powerpoint;application/vnd.oasis.opendocument.presentation;application/vnd.oasis.opendocument.presentation-template;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertPresentationPptx;
+
+[Desktop Action kconvertPresentationPptx]
+Name=Convert to PPTX
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:pptx -- %U

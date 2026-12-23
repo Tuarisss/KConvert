@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 %bcond_with mesh3mf
 %{!?kconvert_snapshot:%global kconvert_snapshot 0}
-%{!?kconvert_version:%global kconvert_version 0.1.2}
+%{!?kconvert_version:%global kconvert_version 0.3.0}
 Name:           kconvert
 Version:        %{kconvert_version}
 Release:        1.tw%{kconvert_snapshot}
 Summary:        Local file converter and size-target compressor for KDE Plasma
 License:        GPL-3.0-or-later
-URL:            https://github.com/Tuarisss/KConvert
 Group:          Productivity/File utilities
 Source0:        %{name}-%{version}.tar.gz
 BuildRequires:  cmake
@@ -15,11 +14,15 @@ BuildRequires:  gcc-c++
 BuildRequires:  ninja
 BuildRequires:  pkgconf
 BuildRequires:  qt6-base-devel
+BuildRequires:  zxing-cpp-devel
 BuildRequires:  kf6-kio-devel
 BuildRequires:  desktop-file-utils
 BuildRequires:  dbus-1
 BuildRequires:  ImageMagick
 BuildRequires:  poppler-tools
+BuildRequires:  qpdf
+BuildRequires:  ghostscript
+BuildRequires:  qrencode
 %if %{with mesh3mf}
 BuildRequires:  pkgconfig(lib3mf) >= 2.0
 BuildRequires:  pkgconfig(libzip)
@@ -30,6 +33,9 @@ Suggests:       ffmpeg
 Suggests:       libreoffice
 Suggests:       poppler-tools
 Suggests:       blender
+Suggests:       qpdf
+Suggests:       ghostscript
+Suggests:       qrencode
 %global debug_package %{nil}
 
 %description
@@ -66,6 +72,9 @@ build/kconvert --version
 %doc README.md
 %{_bindir}/kconvert
 %{_bindir}/kconvert-pdf-pages
+%{_bindir}/kconvert-image-pdf
+%{_bindir}/kconvert-pdf-text
+%{_bindir}/kconvert-pdf-tools
 %if %{with mesh3mf}
 %{_bindir}/kconvert-mesh3mf
 %endif

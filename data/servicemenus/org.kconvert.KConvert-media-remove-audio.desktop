@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=video/*;
+X-KDE-Submenu=Media tools with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+X-KDE-MaxNumberOfUrls=1
+Actions=kconvertMedia10RemoveAudio;
+
+[Desktop Action kconvertMedia10RemoveAudio]
+Name=Remove audio (no re-encode)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:remove-audio -- %U

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/vnd.ms-excel;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.spreadsheet-template;text/csv;application/csv;text/x-csv;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertSheetXlsx;
+
+[Desktop Action kconvertSheetXlsx]
+Name=Convert to XLSX
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:xlsx -- %U

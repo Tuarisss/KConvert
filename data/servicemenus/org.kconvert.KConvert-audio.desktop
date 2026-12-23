@@ -5,7 +5,7 @@ MimeType=audio/*;
 X-KDE-Submenu=Convert with KConvert
 X-KDE-Priority=TopLevel
 X-KDE-Protocols=file,desktop
-Actions=kconvertMp3;kconvertWav;kconvertFlac;
+Actions=kconvertMp3;kconvertWav;kconvertFlac;kconvertOgg;kconvertM4a;
 
 [Desktop Action kconvertMp3]
 Name=Convert to MP3
@@ -21,3 +21,13 @@ Exec=kconvert --quick --format media:wav -- %U
 Name=Convert to FLAC
 Icon=org.kconvert.KConvert
 Exec=kconvert --quick --format media:flac -- %U
+
+[Desktop Action kconvertOgg]
+Name=Convert to Ogg
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:ogg -- %U
+
+[Desktop Action kconvertM4a]
+Name=Convert to M4A
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:m4a -- %U

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=image/*;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+X-KDE-MinNumberOfUrls=2
+Actions=kconvertXMergePdf;
+
+[Desktop Action kconvertXMergePdf]
+Name=Merge selected images into one PDF
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format image:pdf-merge -- %U

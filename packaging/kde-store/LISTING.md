@@ -2,39 +2,28 @@
 
 - **Name:** KConvert — Local File Converter and Compressor
 - **Category:** Dolphin Service Menus
-- **Version:** 0.1.2
+- **Development version:** 0.3.0 (not submitted)
 - **License:** GPL-3.0-or-later
 - **Compatibility:** KDE Plasma 6 / KDE Frameworks 6 on Linux
 - **Language:** English
-- **File:** `KConvert-0.1.2-kde-store.tar.gz` (created from committed source by `scripts/package.sh`)
-- **Source link:** Add the public repository URL after the owner creates it.
-- **Homepage:** Add the public repository or project homepage after approval.
+- **Source / homepage:** https://github.com/Tuarisss/KConvert
 
 ## Description
 
-Convert files locally without leaving KDE. Select one or more files in Dolphin or a Plasma Folder View desktop, right-click, and choose **Convert with KConvert**.
+Right-click files in Dolphin or the Plasma Folder View desktop to convert or compress locally. Quick actions start immediately; **Convert with options...** opens batch conversion, settings, presets, progress and cancellation. No account, uploads or background process. Originals and existing outputs are preserved.
 
-KConvert provides quick format shortcuts that convert immediately without another window or click, with progress notifications and optional reusable quick defaults. **Convert with options...** opens a native Qt 6 dialog for batch conversion, applicable quality/resize/codec settings, reusable presets, operation progress and cancellation. Supported image, audio, video, document and geometry formats depend on your installed conversion engines. It never replaces your originals or silently overwrites another output.
+- Images and supported RAW: JPEG, PNG, WebP, AVIF, HEIC, TIFF, BMP, GIF, JPEG XL, ICO, individual or merged PDF.
+- PDFs: first/all pages to PNG/JPEG, TXT and editable text-only DOCX (no OCR or layout recreation); merge 2–100 in order, split into single-page PDFs, rotate pages and strict-cap PDF compression. Structural tools do not rasterize pages, but metadata/forms/signatures may not survive. Compression may reduce image quality; qpdf/Ghostscript are optional engines.
+- Word/ODT/RTF (plain TXT input in options), Excel/ODS/CSV and PowerPoint/ODP: PDF and same-family conversions. CSV exports first-sheet values, not formulas/formatting.
+- Audio and video: common FFmpeg formats, including GIF; trim one file, remove video audio, compatible remux without re-encoding, strict per-file compression where supported.
+- Geometry-only STL, OBJ, PLY and optional 3MF.
+- **Copy QR / barcode content:** local decoding of up to 32 raster images. Copy plain text or choose among multiple distinct codes; never open a URL or execute content automatically. Requires a build with ZXing-C++. **Generate QR code from clipboard...** reads the clipboard only after explicit invocation and saves a local PNG using qrencode. The app asks for a destination and confirmation; the folder action saves directly in that folder. No automatic clipboard reading, URL opening or commands.
+- Pin saved compatible conversion presets in **KConvert Presets** for direct menu access; unpin removes the action and settings survive uninstall.
 
-**Compress with KConvert** offers immediate JPEG compression under 50 KB, 100 KB, 1 MB, 5 MB or 10 MB per output and MP4/MP3 under 1, 5 or 10 MB. Custom size... opens a flexible compression dialog. The maximum is enforced; if a file cannot meet the cap, no oversized output is published. The small photo presets (50 KB and 100 KB) explicitly permit downscaling if needed; other quick presets do not automatically downscale. MB is decimal.
-
-KConvert works with ImageMagick, FFmpeg, LibreOffice, Poppler, Blender and the optional lib3mf helper. RAW support depends on the exact camera and decoder. PDFs can be rendered as first-page images or all-page PNG/JPEG exports into a complete, collision-safe adjacent folder. Mesh conversion is geometry-only and does not preserve slicer projects.
+JPEG compression presets: 50 KB, 100 KB, 1 MB, 5 MB, 10 MB, plus a custom size. The two small presets may resize; other quick presets do not resize. MP4/MP3/PDF presets: 1, 5, 10 MB; PDF may reduce image quality. Limits are enforced; an oversized result is never published. Supported formats depend on installed engines and codecs; RAW support varies by camera and decoder.
 
 ## Installation
 
-This archive builds the application from its included source, using your installed C++20, Qt 6 and KDE Frameworks 6 development packages. It installs per-user and persists after logging out or rebooting; no daemon or autostart entry is needed. It does not run sudo or retrieve a remote binary. See the included README for distro-specific package commands. Optional conversion tools enable individual formats.
+The Store archive builds KConvert from included local source with C++20, Qt 6 and KF6 KIO development packages, then installs user-local service menus and the application launcher. It requests no administrative privileges, downloads no remote binary and needs no autostart entry. Use the README's distribution-specific dependency suggestions to enable optional engines including qpdf, Ghostscript, qrencode and ZXing-C++ before building. Native binary packages, when verified and released for a matching distribution, avoid compilation.
 
-## Release notes
-
-0.1.2 — improve cross-distribution MP3 encoder compatibility. Older KDE Frameworks may determine a different context-menu sort order.
-
-0.1.1 — all PDF pages to PNG/JPEG in an adjacent folder, compact photo compression presets (50/100 KB may resize, 1/5/10 MB), 1/5/10 MB media presets, explicit Custom size..., and settings actions last in their actual KDE submenus.
-
-0.1.0 — first public Plasma 6 release, including strict per-file size compression with direct presets, custom limits, optional downscaling, faster targeted encoder discovery and optional encoder speed presets. The persistent per-user service menus continue to work after login/reboot without a background daemon.
-
-
-## Media
-
-Use screenshots captured from the actual application running under Plasma 6 (show context-menu entries in both Dolphin and Folder View, dialog with settings, completed batch and optionally dark mode). Do not use fabricated screenshots or claim unsupported environments have been tested.
-
-This is a preparation document, not a live Store publication.
+This draft is not a submitted or published Store listing. Only real screenshots from a tested Plasma session may accompany the listing.

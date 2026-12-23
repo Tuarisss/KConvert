@@ -5,7 +5,7 @@ MimeType=video/*;
 X-KDE-Submenu=Convert with KConvert
 X-KDE-Priority=TopLevel
 X-KDE-Protocols=file,desktop
-Actions=kconvertMp4;kconvertWebm;kconvertExtractAudio;
+Actions=kconvertMp4;kconvertWebm;kconvertExtractAudio;kconvertMkv;kconvertGif;
 
 [Desktop Action kconvertMp4]
 Name=Convert to MP4
@@ -21,3 +21,13 @@ Exec=kconvert --quick --format media:webm -- %U
 Name=Extract audio to MP3
 Icon=org.kconvert.KConvert
 Exec=kconvert --quick --format media:mp3 -- %U
+
+[Desktop Action kconvertMkv]
+Name=Convert to MKV
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:mkv -- %U
+
+[Desktop Action kconvertGif]
+Name=Convert to GIF
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:gif -- %U

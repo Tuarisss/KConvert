@@ -60,11 +60,14 @@ ConversionQueue::ConversionQueue(QObject *parent):QObject(parent) {
 ConversionQueue::~ConversionQueue(){
     if(process_.state()!=QProcess::NotRunning){terminateProcess(SIGKILL);process_.waitForFinished(2000);}
 }
+int ConversionQueue::logicalCount() const{
+    return format_.aggregateOutput?(sources_.isEmpty()?0:1):static_cast<int>(sources_.size());
+}
 void ConversionQueue::start(const QStringList &sources,const Format &format,const Options &options,const QString &destinationDirectory){
     if(running_) return;
     sources_=sources; format_=format; options_=options; dest_=destinationDirectory;
     index_=succeeded_=failed_=cancelled_=0;cancelRequested_=active_=false;running_=true;
-    Q_EMIT progress(0,static_cast<int>(sources_.size()));
+    Q_EMIT progress(0,logicalCount());
     QTimer::singleShot(0,this,&ConversionQueue::next);
 }
 void ConversionQueue::cancel(){
@@ -87,18 +90,23 @@ void ConversionQueue::terminateProcess(int signal){
 }
 void ConversionQueue::next(){
     if(!running_)return;
-    if(cancelRequested_||index_>=sources_.size()){finishAll();return;}
+    if(cancelRequested_||index_>=logicalCount()){finishAll();return;}
     active_=true;
     const auto source=sources_.at(index_);
-    Q_EMIT itemStarted(index_,static_cast<int>(sources_.size()),source);
+    Q_EMIT itemStarted(index_,logicalCount(),source);
     Q_EMIT activeProgress(-1);
+    if(format_.singleInput&&sources_.size()!=1){finishItem({},QStringLiteral("Select exactly one input for this tool."));return;}
     QFileInfo info(source);
     if(!info.isFile()||!info.isReadable()){finishItem({},QStringLiteral("Cannot read the input file."));return;}
     currentDest_=QDir(dest_.isEmpty()?info.absolutePath():dest_).absolutePath();
     if(!QFileInfo(currentDest_).isDir()||!QFileInfo(currentDest_).isWritable()){finishItem({},QStringLiteral("Destination folder is not writable."));return;}
     work_=std::make_unique<QTemporaryDir>(QDir(currentDest_).absoluteFilePath(QStringLiteral(".kconvert-XXXXXX")));
     if(!work_->isValid()){finishItem({},QStringLiteral("Cannot create a private temporary directory: ")+work_->errorString());return;}
-    plan_=makePlan(info.absoluteFilePath(),format_,options_,work_->path());
+    if(format_.aggregateOutput){
+        QStringList absolute;
+        for(const auto &selected:sources_)absolute<<QFileInfo(selected).absoluteFilePath();
+        plan_=makeAggregatePlan(absolute,format_,options_,work_->path());
+    }else plan_=makePlan(info.absoluteFilePath(),format_,options_,work_->path());
     if(!plan_.error.isEmpty()){finishItem({},plan_.error);return;}
     if(plan_.commands.isEmpty()||plan_.output.isEmpty()||plan_.directoryOutput!=format_.folderOutput){finishItem({},QStringLiteral("Converter did not provide a valid conversion plan."));return;}
     if(plan_.directoryOutput&&options_.targetBytes>0){finishItem({},QStringLiteral("A target size cannot be applied to an all-pages folder."));return;}
@@ -159,12 +167,16 @@ void ConversionQueue::completeCommand(int exitCode,QProcess::ExitStatus exitStat
         processGroup_=0;
         finishItem({},QStringLiteral("Cancelled."),true);return;
     }
-    processGroup_=0;
     if(exitStatus!=QProcess::NormalExit||exitCode!=0){
+        // A failed converter launcher may leave a delegated child running.
+        // Stop only this job's private process group before removing staging.
+        if(processGroup_>0)::kill(-static_cast<pid_t>(processGroup_),SIGKILL);
+        processGroup_=0;
         QString error=QStringLiteral("%1 failed (exit code %2).").arg(QFileInfo(plan_.commands.at(commandIndex_).program).fileName()).arg(exitCode);
         if(!stderrTail_.trimmed().isEmpty())error+=QStringLiteral("\n")+QString::fromLocal8Bit(stderrTail_.trimmed());
         finishItem({},error);return;
     }
+    processGroup_=0;
     ++commandIndex_;
     QTimer::singleShot(0,this,&ConversionQueue::launch);
 }
@@ -186,8 +198,9 @@ QString ConversionQueue::validatedFolder(QString &error) const{
         error=QStringLiteral("Converter did not create a valid private output folder.");return {};
     }
     const auto extension=cleanExtension(format_.extension);
-    if(extension!=QStringLiteral("png")&&extension!=QStringLiteral("jpg")&&extension!=QStringLiteral("jpeg")){
-        error=QStringLiteral("Invalid page-image output format.");return {};
+    const bool pagePdf=extension==QStringLiteral("pdf");
+    if(!pagePdf&&extension!=QStringLiteral("png")&&extension!=QStringLiteral("jpg")&&extension!=QStringLiteral("jpeg")){
+        error=QStringLiteral("Invalid page output format.");return {};
     }
     const QDir folder(canonical);
     const auto entries=folder.entryInfoList(QDir::AllEntries|QDir::Hidden|QDir::System|QDir::NoDotAndDotDot,QDir::Name);
@@ -207,12 +220,18 @@ QString ConversionQueue::validatedFolder(QString &error) const{
         }
         pageNumbers.insert(page);
         QFile file(entry.absoluteFilePath());
-        if(!file.open(QIODevice::ReadOnly)){error=QStringLiteral("Could not verify a generated page image.");return {};}
-        const bool png=extension==QStringLiteral("png");
-        const auto signature=png?QByteArray::fromHex("89504e470d0a1a0a"):QByteArray::fromHex("ffd8");
-        const auto trailer=png?QByteArray::fromHex("0000000049454e44ae426082"):QByteArray::fromHex("ffd9");
-        if(file.read(signature.size())!=signature||!file.seek(file.size()-trailer.size())||file.read(trailer.size())!=trailer){
-            error=QStringLiteral("A generated PDF page is not a complete image.");return {};
+        if(!file.open(QIODevice::ReadOnly)){error=QStringLiteral("Could not verify a generated page file.");return {};}
+        if(pagePdf){
+            if(file.read(5)!="%PDF-"||!file.seek(std::max<qint64>(0,file.size()-1024))||!file.readAll().contains("%%EOF")){
+                error=QStringLiteral("A generated page is not a complete PDF.");return {};
+            }
+        }else{
+            const bool png=extension==QStringLiteral("png");
+            const auto signature=png?QByteArray::fromHex("89504e470d0a1a0a"):QByteArray::fromHex("ffd8");
+            const auto trailer=png?QByteArray::fromHex("0000000049454e44ae426082"):QByteArray::fromHex("ffd9");
+            if(file.read(signature.size())!=signature||!file.seek(file.size()-trailer.size())||file.read(trailer.size())!=trailer){
+                error=QStringLiteral("A generated PDF page is not a complete image.");return {};
+            }
         }
         const auto normalized=folder.filePath(QStringLiteral("page-%1.%2").arg(page,digits,10,QLatin1Char('0')).arg(extension));
         if(entry.absoluteFilePath()!=normalized)renames.append({entry.absoluteFilePath(),normalized});
@@ -231,6 +250,13 @@ QString ConversionQueue::validatedOutput(QString &error) const{
     const auto root=QFileInfo(work_->path()).canonicalFilePath();
     if(root.isEmpty()||!output.isFile()||output.isSymLink()||output.size()<=0||!output.canonicalFilePath().startsWith(root+QLatin1Char('/'))){
         error=QStringLiteral("Converter did not create a valid output file.");return {};
+    }
+    if(format_.id==QStringLiteral("image:pdf")||format_.backend==QStringLiteral("pdftools")||format_.aggregateOutput){
+        QFile pdf(output.absoluteFilePath());
+        if(!pdf.open(QIODevice::ReadOnly)||!pdf.read(5).startsWith("%PDF-")||
+           !pdf.seek(std::max<qint64>(0,pdf.size()-1024))||!pdf.readAll().contains("%%EOF")){
+            error=QStringLiteral("The image converter did not create a complete PDF. No file was published.");return {};
+        }
     }
     return output.absoluteFilePath();
 }
@@ -271,6 +297,13 @@ void ConversionQueue::finishOrRetry(){
         QTimer::singleShot(0,this,&ConversionQueue::launch);
         return;
     }
+    if(plan_.verifyOutput){
+        try{error=plan_.verifyOutput(result);}
+        catch(const std::exception &exception){error=QStringLiteral("Output verification failed: ")+QString::fromLocal8Bit(exception.what());}
+        catch(...){error=QStringLiteral("Output verification failed.");}
+        if(!error.isEmpty()){finishItem({},error);return;}
+        if(cancelRequested_){finishItem({},QStringLiteral("Cancelled."),true);return;}
+    }
     const auto output=publishOutput(error);
     finishItem(output,error);
 }
@@ -292,6 +325,9 @@ QString ConversionQueue::publishOutput(QString &error){
         if(plan_.directoryOutput){
             const auto suffix=attempt==0?QString{}:QStringLiteral("-%1").arg(attempt+1);
             target=folder.absoluteFilePath(base+QStringLiteral("-pages")+suffix);
+        }else if(format_.aggregateOutput){
+            const auto suffix=attempt==0?QString{}:QStringLiteral("-%1").arg(attempt+1);
+            target=folder.absoluteFilePath(base+QStringLiteral("-merged")+suffix+QLatin1Char('.')+extension);
         }else{
             QString suffix;
             if(attempt==1)suffix=QStringLiteral("-converted");
@@ -301,6 +337,7 @@ QString ConversionQueue::publishOutput(QString &error){
         int e=0;
         if(moveNoReplace(output.absoluteFilePath(),target,e)){
             if(plan_.directoryOutput)Q_EMIT logMessage(QStringLiteral("Published %1 complete PDF pages.").arg(plan_.expectedFiles));
+            else if(format_.aggregateOutput)Q_EMIT logMessage(QStringLiteral("Published one merged PDF from %1 selected files.").arg(sources_.size()));
             else if(options_.targetBytes>0)Q_EMIT logMessage(QStringLiteral("Output: %1 bytes (limit: %2 bytes).").arg(QFileInfo(target).size()).arg(options_.targetBytes));
             return target;
         }
@@ -315,20 +352,20 @@ void ConversionQueue::finishItem(QString output,QString error,bool cancelled){
     work_.reset();plan_={};
     if(cancelled)++cancelled_;else if(error.isEmpty())++succeeded_;else ++failed_;
     if(error.isEmpty())Q_EMIT activeProgress(100);
-    Q_EMIT itemFinished(index_,static_cast<int>(sources_.size()),sources_.at(index_),output,error);
+    Q_EMIT itemFinished(index_,logicalCount(),sources_.at(index_),output,error);
     ++index_;
-    Q_EMIT progress(index_,static_cast<int>(sources_.size()));
+    Q_EMIT progress(index_,logicalCount());
     QTimer::singleShot(0,this,&ConversionQueue::next);
 }
 void ConversionQueue::finishAll(){
     // Remaining files are never started after cancellation.
-    while(index_<sources_.size()){
+    while(index_<logicalCount()){
         const auto source=sources_.at(index_);
         ++cancelled_;
-        Q_EMIT itemFinished(index_,static_cast<int>(sources_.size()),source,{},QStringLiteral("Cancelled before starting."));
+        Q_EMIT itemFinished(index_,logicalCount(),source,{},QStringLiteral("Cancelled before starting."));
         ++index_;
     }
-    Q_EMIT progress(index_,static_cast<int>(sources_.size()));
+    Q_EMIT progress(index_,logicalCount());
     running_=false;active_=false;work_.reset();
     Q_EMIT finished(succeeded_,failed_,cancelled_);
 }

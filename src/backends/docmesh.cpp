@@ -21,7 +21,7 @@ QString suffixOf(const QString &source)
     return QFileInfo(source).suffix().toLower();
 }
 
-QString officeFilter(const QString &extension)
+QString officeFamily(const QString &extension)
 {
     static const QStringList writer = {
         QStringLiteral("doc"), QStringLiteral("docx"), QStringLiteral("odt"),
@@ -29,20 +29,20 @@ QString officeFilter(const QString &extension)
     };
     static const QStringList calc = {
         QStringLiteral("xls"), QStringLiteral("xlsx"), QStringLiteral("ods"),
-        QStringLiteral("ots")
+        QStringLiteral("ots"), QStringLiteral("csv")
     };
     static const QStringList impress = {
         QStringLiteral("ppt"), QStringLiteral("pptx"), QStringLiteral("odp"),
         QStringLiteral("otp")
     };
     if (writer.contains(extension))
-        return QStringLiteral("writer_pdf_Export");
+        return QStringLiteral("writer");
     if (calc.contains(extension))
-        return QStringLiteral("calc_pdf_Export");
+        return QStringLiteral("calc");
     if (impress.contains(extension))
-        return QStringLiteral("impress_pdf_Export");
+        return QStringLiteral("impress");
     if (extension == QStringLiteral("odg"))
-        return QStringLiteral("draw_pdf_Export");
+        return QStringLiteral("draw");
     return {};
 }
 
@@ -57,6 +57,24 @@ QString officeExecutable()
     if (path.isEmpty())
         path = QStandardPaths::findExecutable(QStringLiteral("soffice"));
     return path;
+}
+
+QString pdfTextExecutable()
+{
+    const QString adjacent = QDir(QCoreApplication::applicationDirPath())
+                                 .filePath(QStringLiteral("kconvert-pdf-text"));
+    if (QFileInfo(adjacent).isExecutable() && QFileInfo(adjacent).isFile())
+        return adjacent;
+    return QStandardPaths::findExecutable(QStringLiteral("kconvert-pdf-text"));
+}
+
+QString officeUnavailable()
+{
+    if (officeExecutable().isEmpty())
+        return QStringLiteral("Install LibreOffice with Writer, Calc or Impress as appropriate for office conversions.");
+    if (pdfTextExecutable().isEmpty())
+        return QStringLiteral("The KConvert document worker is missing. Reinstall KConvert.");
+    return {};
 }
 
 QString pdfPagesExecutable()
@@ -119,7 +137,8 @@ bool secureOfficeProfile(const QString &profile)
     // LibreOffice instance. Explicitly disable macros outside trusted locations;
     // this profile has no user-added trusted locations.
     const QString userDirectory = QDir(profile).filePath(QStringLiteral("user"));
-    if (!QDir().mkpath(userDirectory))
+    if (QFileInfo::exists(profile) || QFileInfo(profile).isSymLink() ||
+        !QDir().mkpath(userDirectory))
         return false;
     QSaveFile config(QDir(userDirectory).filePath(QStringLiteral("registrymodifications.xcu")));
     if (!config.open(QIODevice::WriteOnly))
@@ -129,6 +148,15 @@ bool secureOfficeProfile(const QString &profile)
   <item oor:path="/org.openoffice.Office.Common/Security/Scripting">
     <prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>
     <prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop>
+    <prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop>
+    <prop oor:name="DisableActiveContent" oor:op="fuse"><value>true</value></prop>
+    <prop oor:name="DisableOLEAutomation" oor:op="fuse"><value>true</value></prop>
+  </item>
+  <item oor:path="/org.openoffice.Office.Writer/Content/Update">
+    <prop oor:name="Link" oor:op="fuse"><value>2</value></prop>
+  </item>
+  <item oor:path="/org.openoffice.Office.Calc/Content/Update">
+    <prop oor:name="Link" oor:op="fuse"><value>1</value></prop>
   </item>
 </oor:items>
 )";
@@ -312,20 +340,35 @@ QList<Format> docmeshFormats(const QString &source, const QString &targetId)
     const auto selected = [&targetId](const QString &id) {
         return targetId.isEmpty() || targetId == backendId + QLatin1Char(':') + id;
     };
-    if (!officeFilter(from).isEmpty()) {
-        if (!selected(QStringLiteral("pdf")))
-            return {};
-        const QString why = officeExecutable().isEmpty()
-            ? QStringLiteral("Install LibreOffice to convert office documents to PDF.")
-            : QString();
-        return { format(QStringLiteral("pdf"), QStringLiteral("PDF document"), QStringLiteral("pdf"), why) };
+    const QString family = officeFamily(from);
+    if (!family.isEmpty()) {
+        QList<Format> result;
+        QStringList targets{QStringLiteral("pdf")};
+        if (family == QStringLiteral("writer"))
+            targets << QStringLiteral("docx") << QStringLiteral("odt") << QStringLiteral("txt");
+        else if (family == QStringLiteral("calc"))
+            targets << QStringLiteral("xlsx") << QStringLiteral("ods") << QStringLiteral("csv");
+        else if (family == QStringLiteral("impress"))
+            targets << QStringLiteral("pptx") << QStringLiteral("odp");
+        const QString why = officeUnavailable();
+        for (const auto &to : targets) {
+            if (from == to || !selected(to))
+                continue;
+            const QString title = to == QStringLiteral("txt") ? QStringLiteral("TXT (plain text, UTF-8)")
+                : to == QStringLiteral("csv") ? QStringLiteral("CSV (first sheet, UTF-8)")
+                : to.toUpper() + QStringLiteral(" document");
+            result.append(format(to, title, to, why));
+        }
+        return result;
     }
     if (from == QStringLiteral("pdf")) {
         const bool allPng = selected(QStringLiteral("pdf-all-png"));
         const bool allJpg = selected(QStringLiteral("pdf-all-jpg"));
         const bool firstPng = selected(QStringLiteral("pdf-png"));
         const bool firstJpg = selected(QStringLiteral("pdf-jpg"));
-        if (!allPng && !allJpg && !firstPng && !firstJpg)
+        const bool text = selected(QStringLiteral("pdf-text"));
+        const bool docx = selected(QStringLiteral("pdf-docx"));
+        if (!allPng && !allJpg && !firstPng && !firstJpg && !text && !docx)
             return {};
         const QString why = QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty()
             ? QStringLiteral("Install Poppler utilities (pdftoppm) to render PDF pages.")
@@ -363,6 +406,20 @@ QList<Format> docmeshFormats(const QString &source, const QString &targetId)
             result.append(png);
         if (firstJpg)
             result.append(jpg);
+        if (text || docx) {
+            QString textWhy;
+            if (QStandardPaths::findExecutable(QStringLiteral("pdftotext")).isEmpty() ||
+                QStandardPaths::findExecutable(QStringLiteral("pdfinfo")).isEmpty())
+                textWhy = QStringLiteral("Install Poppler utilities (pdftotext and pdfinfo) to extract PDF text.");
+            else if (pdfTextExecutable().isEmpty())
+                textWhy = QStringLiteral("The KConvert document worker is missing. Reinstall KConvert.");
+            if (text)
+                result.append(format(QStringLiteral("pdf-text"), QStringLiteral("TXT (extract PDF text, no OCR)"),
+                                     QStringLiteral("txt"), textWhy));
+            if (docx)
+                result.append(format(QStringLiteral("pdf-docx"), QStringLiteral("DOCX (editable PDF text, no layout/OCR)"),
+                                     QStringLiteral("docx"), textWhy.isEmpty() ? officeUnavailable() : textWhy));
+        }
         return result;
     }
     if (meshTypes.contains(from)) {
@@ -417,21 +474,29 @@ Plan docmeshPlan(const QString &source, const Format &requested,
     const QString from = suffixOf(source);
     Plan plan;
     const QDir work(workDir);
-    if (match->id == QStringLiteral("docmesh:pdf")) {
+    const bool office = !officeFamily(from).isEmpty();
+    const bool pdfDocx = match->id == QStringLiteral("docmesh:pdf-docx");
+    const bool pdfText = match->id == QStringLiteral("docmesh:pdf-text");
+    if (office || pdfDocx || pdfText) {
         const QString profile = work.filePath(QStringLiteral("lo-profile"));
         const QString outDir = work.filePath(QStringLiteral("lo-output"));
-        if (!QDir().mkpath(outDir) || !secureOfficeProfile(profile))
-            return failure(QStringLiteral("Could not create an isolated LibreOffice profile."));
-        plan.output = QDir(outDir).filePath(QFileInfo(source).completeBaseName() + QStringLiteral(".pdf"));
-        const QString profileUrl = QUrl::fromLocalFile(profile).toString(QUrl::FullyEncoded);
-        plan.commands.append(Command{
-            officeExecutable(),
-            { QStringLiteral("-env:UserInstallation=") + profileUrl,
-              QStringLiteral("--headless"), QStringLiteral("--nologo"), QStringLiteral("--nodefault"),
-              QStringLiteral("--norestore"), QStringLiteral("--convert-to"),
-              QStringLiteral("pdf:") + officeFilter(from), QStringLiteral("--outdir"), outDir, source },
-            workDir });
-        plan.warnings.append(QStringLiteral("The generated PDF may differ from the original application's rendering."));
+        if (QFileInfo::exists(outDir) || QFileInfo(outDir).isSymLink() || !QDir().mkdir(outDir) ||
+            ((office || pdfDocx) && !secureOfficeProfile(profile)))
+            return failure(QStringLiteral("Could not create fresh private document output and LibreOffice profile."));
+        const QString base = office ? QFileInfo(source).completeBaseName() : QStringLiteral("extracted");
+        plan.output = QDir(outDir).filePath(base + QLatin1Char('.') + match->extension);
+        const QString mode = office ? QStringLiteral("office") : pdfDocx ? QStringLiteral("pdf-docx") : QStringLiteral("pdf-text");
+        plan.commands.append(Command{pdfTextExecutable(), {mode, source, plan.output, profile}, workDir});
+        if (pdfDocx || pdfText)
+            plan.warnings.append(QStringLiteral("Extracted existing PDF text only; no OCR, images, original page layout or guaranteed reading order. Scanned and textless PDFs are rejected."));
+        if (office)
+            plan.warnings.append(QStringLiteral("Document rendering and formatting may differ from the original application."));
+        if (from == QStringLiteral("csv"))
+            plan.warnings.append(QStringLiteral("CSV input is UTF-8 comma-delimited with double-quote fields. Formula expressions are imported as text, and numeric types may be inferred."));
+        if (match->extension == QStringLiteral("csv"))
+            plan.warnings.append(QStringLiteral("CSV exports only the first sheet as UTF-8 comma-delimited values. Other sheets, formulas, charts and formatting are not preserved. Import formula-like text as text when reopening CSV in spreadsheet software."));
+        if (office && match->extension == QStringLiteral("txt"))
+            plan.warnings.append(QStringLiteral("Plain UTF-8 text does not retain formatting, images or other document objects."));
     } else if (from == QStringLiteral("pdf")) {
         if (match->folderOutput) {
             if (options.width < 0 || options.height < 0 || options.width > 8192 || options.height > 8192)
@@ -477,7 +542,7 @@ Plan docmeshPlan(const QString &source, const Format &requested,
             plan.warnings.append(QStringLiteral("3MF build instances are flattened into mesh geometry."));
     }
 
-    if (plan.output == source || QFileInfo::exists(plan.output))
+    if (plan.output == source || QFileInfo::exists(plan.output) || QFileInfo(plan.output).isSymLink())
         return failure(QStringLiteral("The output already exists or would replace the original."));
     return plan;
 }

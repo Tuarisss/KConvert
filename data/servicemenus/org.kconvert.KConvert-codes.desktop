@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=image/png;image/jpeg;image/bmp;image/x-ms-bmp;image/webp;image/gif;image/tiff;image/x-icon;image/vnd.microsoft.icon;image/avif;image/heic;image/heif;image/jxl;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;image/x-portable-anymap;image/x-xpixmap;image/x-xbitmap;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+X-KDE-MaxNumberOfUrls=32
+Actions=kconvertYCopyCode;
+
+[Desktop Action kconvertYCopyCode]
+Name=Copy QR / barcode content
+Icon=edit-copy
+Exec=kconvert --copy-code -- %U

@@ -21,7 +21,7 @@ tar "${opts[@]}" --exclude=./.git --exclude=./build --exclude=./dist \
 cp -- "$here/kconvert.spec" "$tmp/SPECS/kconvert.spec"
 export KCONVERT_BUILD_JOBS="${KCONVERT_BUILD_JOBS:-1}"
 [[ "$KCONVERT_BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]
-rpmbuild -ba --define "_topdir $tmp" --define "kconvert_version $version" --define "kconvert_source_dir kconvert-$version" "$tmp/SPECS/kconvert.spec"
+rpmbuild -ba --define "_topdir $tmp" --define "kconvert_version $version" "$tmp/SPECS/kconvert.spec"
 binary="$tmp/RPMS/x86_64/kconvert-$version-1.fc44.x86_64.rpm"
 srpm="$tmp/SRPMS/kconvert-$version-1.fc44.src.rpm"
 test -s "$binary" && test -s "$srpm"

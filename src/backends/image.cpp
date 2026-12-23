@@ -1,4 +1,8 @@
 #include "backends/image.h"
+#include "backends/image_pdf_limits.h"
+
+#include <QCoreApplication>
+#include <QStorageInfo>
 
 #include <QDir>
 #include <QFileInfo>
@@ -98,6 +102,7 @@ const QList<OutputType> &outputs()
         {"image:bmp", "BMP", "bmp", "BMP", false},
         {"image:gif", "GIF (still image)", "gif", "GIF", false},
         {"image:jxl", "JPEG XL", "jxl", "JXL", true},
+        {"image:ico", "ICO (256 × 256 icon)", "ico", "ICO", false},
     };
     return result;
 }
@@ -208,6 +213,11 @@ bool verifyEncoder(const ImageTools &tools, const OutputType &out,
             QStringList args{"-limit", "thread", "2", "-size", "16x16", "xc:#496b9d"};
             if (out.quality)
                 args << "-quality" << "85";
+            // Verify the actual 256px ICO configuration, not just a tiny
+            // icon that might succeed on an encoder with a smaller limit.
+            if (out.coder == "ICO")
+                args << "-resize" << "256x256" << "-background" << "none"
+                     << "-gravity" << "center" << "-extent" << "256x256";
             args << extraArgs;
             if (mode.startsWith('r'))
                 args << "-write" << codedFile << "+delete" << codedFile + "[0]"
@@ -217,7 +227,7 @@ bool verifyEncoder(const ImageTools &tools, const OutputType &out,
             const Probe check = runShort(tools.magick, args, probeDir.path());
             const QFileInfo result(QDir(probeDir.path()).filePath(file));
             ok = check.ok && result.isFile() && result.size() > 0
-                && (!mode.startsWith('r') || check.output.contains("16x16"));
+                && (!mode.startsWith('r') || check.output.contains(out.coder == "ICO" ? "256x256" : "16x16"));
         }
     }
     verified.insert(key, ok);
@@ -358,6 +368,9 @@ QStringList encodeArguments(const ImageJob &job, int quality, double scale,
         args << "-resize" << QStringLiteral("%1x%1>").arg(minimumPhotoSide);
     else if (scale < 100.0)
         args << "-resize" << QString::number(scale, 'f', 3) + "%";
+    if (selected.coder == "ICO")
+        args << "-resize" << "256x256" << "-background" << "none" << "-gravity" << "center"
+             << "-extent" << "256x256" << "-strip";
     if (selected.coder == "JPEG")
         args << "-background" << "white" << "-alpha" << "remove" << "-alpha" << "off";
     if (selected.coder == "TIFF")
@@ -491,6 +504,133 @@ Plan imageAttempt(const ImageJob &job, int attempt, int quality, double scale,
     return plan;
 }
 
+QString pdfExecutable()
+{
+    const QFileInfo adjacent(QDir(QCoreApplication::applicationDirPath()).filePath("kconvert-image-pdf"));
+    if (adjacent.isFile() && adjacent.isExecutable())
+        return adjacent.absoluteFilePath();
+    return QStandardPaths::findExecutable("kconvert-image-pdf");
+}
+
+const OutputType pdfPng{"image:png", "PNG", "png", "PNG", false};
+
+QString pdfProblem(const SourceType &source, const ImageTools &tools)
+{
+    const QString problem = sourceProblem(source, tools);
+    if (!problem.isEmpty())
+        return problem;
+    if (pdfExecutable().isEmpty())
+        return "The KConvert image-to-PDF helper is not installed.";
+    if (!verifyEncoder(tools, pdfPng))
+        return "Image-to-PDF requires a working PNG encoder.";
+    return {};
+}
+
+Format pdfFormat(const SourceType &source, const ImageTools &tools, bool aggregate)
+{
+    Format format;
+    format.id = aggregate ? "image:pdf-merge" : "image:pdf";
+    format.label = aggregate ? "PDF (merge images into one document)" : "PDF (one image per document)";
+    format.extension = "pdf";
+    format.backend = "image";
+    format.aggregateOutput = aggregate;
+    format.unavailableReason = pdfProblem(source, tools);
+    format.available = format.unavailableReason.isEmpty();
+    return format;
+}
+
+Plan pdfPlan(const QStringList &sources, const Options &options, const QString &workDir)
+{
+    const auto fail = [](const QString &message) {
+        Plan plan;
+        plan.error = message;
+        return plan;
+    };
+    if (sources.isEmpty() || sources.size() > imagepdf::maxPages)
+        return fail(QStringLiteral("Select 1–%1 images for a PDF.").arg(imagepdf::maxPages));
+    if (options.width != 0 || options.height != 0 || options.targetBytes != 0 || options.allowDownscale
+        || options.speedPreset != "balanced")
+        return fail("PDF export uses automatic A4 page framing; custom dimensions, size targets and speed presets are not supported.");
+
+    const QFileInfo work(workDir);
+    if (!work.isAbsolute() || !work.isDir() || !work.isWritable() || work.isSymLink())
+        return fail("The conversion needs a writable private temporary directory.");
+    const QDir dir(work.absoluteFilePath());
+    const auto absent = [&dir](const QString &name) {
+        const QFileInfo file(dir.filePath(name));
+        return !file.exists() && !file.isSymLink();
+    };
+    if (!absent("converted.pdf"))
+        return fail("The temporary conversion destination is not empty.");
+
+    const ImageTools &tools = imageTools();
+    const QString program = pdfExecutable();
+    if (program.isEmpty())
+        return fail("The KConvert image-to-PDF helper is not installed.");
+    // Bound disk use before any copying or decoding. The normalized pages are
+    // PNG32, each at most 3508 square; reserve worst-case pixel storage plus
+    // original inputs. Do not silently reduce resolution to fit a huge batch.
+    qint64 budget = qint64(sources.size()) * imagepdf::maxPageBytes;
+    if (budget > imagepdf::maxStagedBytes)
+        return fail("This PDF selection exceeds the temporary storage safety limit. Split it into smaller groups.");
+    Plan plan;
+    QStringList pageFiles;
+    bool raw = false, frames = false;
+    for (qsizetype i = 0; i < sources.size(); ++i) {
+        const QFileInfo input(sources[i]);
+        if (!input.isAbsolute() || !input.isFile() || !input.isReadable() || input.size() <= 0)
+            return fail("Every PDF page must be a nonempty readable local image file.");
+        if (input.size() > imagepdf::maxStagedBytes - budget)
+            return fail("This PDF selection exceeds the temporary storage safety limit. Split it into smaller groups.");
+        budget += input.size();
+        const SourceType type = sourceType(sources[i]);
+        if (type.coder.isEmpty())
+            return fail("Every PDF page must be a supported raster or camera RAW image.");
+        const QString problem = pdfProblem(type, tools);
+        if (!problem.isEmpty())
+            return fail(problem);
+        raw |= type.raw;
+        frames |= type.frames;
+        const QString suffix = QString::number(i + 1).rightJustified(4, '0');
+        const QString stage = "pdf-input-" + suffix + "." + type.extension;
+        const QString page = "pdf-page-" + suffix + ".png";
+        if (!absent(stage) || !absent(page))
+            return fail("The temporary conversion destination is not empty.");
+        plan.commands.append({tools.cp, {"--reflink=auto", "--", input.absoluteFilePath(), stage}, dir.absolutePath()});
+        const int threads = type.raw ? 1
+            : std::clamp(QThread::idealThreadCount(), 1, input.size() >= 2 * 1024 * 1024 ? 6 : 4);
+        QStringList args{"-limit", "thread", QString::number(threads), "-limit", "memory", "512MiB",
+                         "-limit", "map", "1GiB", "-limit", "disk", "4GiB", "-limit", "time", "600",
+                         "-limit", "width", "32768", "-limit", "height", "32768",
+                         type.coder + ":" + stage + "[0]", "-auto-orient", "-colorspace", "sRGB",
+                         "-resize", QStringLiteral("%1x%1>").arg(imagepdf::maxEdge),
+                         "-strip", "-depth", "8", "-define", "png:compression-level=4", "PNG32:" + page};
+        if (type.raw) {
+            QStringList wrapped{"OMP_NUM_THREADS=1", tools.magick};
+            wrapped += args;
+            plan.commands.append({tools.env, wrapped, dir.absolutePath()});
+        } else {
+            plan.commands.append({tools.magick, args, dir.absolutePath()});
+        }
+        pageFiles << dir.filePath(page);
+    }
+    const QStorageInfo storage(dir.absolutePath());
+    if (storage.isValid() && storage.isReady() && storage.bytesAvailable() >= 0
+        && budget > storage.bytesAvailable())
+        return fail("Not enough temporary disk space to safely assemble the PDF.");
+    plan.output = dir.filePath("converted.pdf");
+    QStringList args{"--output", plan.output, "--"};
+    args += pageFiles;
+    plan.commands.append({program, args, dir.absolutePath()});
+    plan.warnings << "Images are fitted to A4 pages in selection order, with a white background and 10 mm margins. Source metadata is not copied.";
+    plan.warnings << QStringLiteral("PDF raster images retain their aspect ratio; only images larger than %1 pixels on the longest side are reduced for printing.").arg(imagepdf::maxEdge);
+    if (raw)
+        plan.warnings << "Camera RAW files are decoded and developed using ImageMagick's RAW defaults; support depends on the exact camera model and compression.";
+    if (frames)
+        plan.warnings << "If a source contains multiple frames or pages, only its first frame is placed in the PDF.";
+    return plan;
+}
+
 } // namespace
 
 QList<Format> imageFormats(const QString &source, const QString &targetId)
@@ -513,8 +653,8 @@ QList<Format> imageFormats(const QString &source, const QString &targetId)
         f.extension = out.extension;
         f.backend = "image";
         f.quality = out.quality;
-        f.resize = true;
-        f.metadata = true;
+        f.resize = out.coder != "ICO";
+        f.metadata = out.coder != "ICO";
         f.sizeTarget = sizeCapable(out);
         f.sizeTargetDownscale = f.sizeTarget;
         f.speedControl = speedCapable(out);
@@ -524,12 +664,49 @@ QList<Format> imageFormats(const QString &source, const QString &targetId)
         f.available = f.unavailableReason.isEmpty();
         result.append(f);
     }
+    if (targetId.isEmpty() || targetId == "image:pdf")
+        result.append(pdfFormat(type, tools, false));
     return result;
+}
+
+QList<Format> imageAggregateFormats(const QStringList &sources, const QString &targetId)
+{
+    if (sources.size() < 2 || (!targetId.isEmpty() && targetId != "image:pdf-merge"))
+        return {};
+    for (const QString &source : sources)
+        if (sourceType(source).coder.isEmpty())
+            return {};
+    const ImageTools &tools = imageTools();
+    Format result = pdfFormat(sourceType(sources.first()), tools, true);
+    if (result.available) {
+        if (sources.size() > imagepdf::maxPages)
+            result.unavailableReason = QStringLiteral("A merged PDF supports up to %1 images.").arg(imagepdf::maxPages);
+        for (const QString &source : sources) {
+            if (!result.unavailableReason.isEmpty())
+                break;
+            result.unavailableReason = sourceProblem(sourceType(source), tools);
+        }
+        result.available = result.unavailableReason.isEmpty();
+    }
+    return {result};
+}
+
+Plan imageAggregatePlan(const QStringList &sources, const Format &format,
+                        const Options &options, const QString &workDir)
+{
+    if (format.id != "image:pdf-merge" || sources.size() < 2) {
+        Plan invalid;
+        invalid.error = "Select at least two images to merge into a PDF.";
+        return invalid;
+    }
+    return pdfPlan(sources, options, workDir);
 }
 
 Plan imagePlan(const QString &source, const Format &format,
                const Options &options, const QString &workDir)
 {
+    if (format.id == "image:pdf")
+        return pdfPlan({source}, options, workDir);
     Plan plan;
     const auto fail = [&plan](const QString &message) {
         plan.error = message;
@@ -558,6 +735,8 @@ Plan imagePlan(const QString &source, const Format &format,
         return fail("Unknown image output format.");
     if (!verifyEncoder(tools, *selected))
         return fail(selected->coder + " encoder is not available in this ImageMagick installation.");
+    if (selected->coder == "ICO" && (options.width != 0 || options.height != 0))
+        return fail("ICO output uses a fixed 256 × 256 canvas; custom resizing is not supported.");
     if (selected->quality && (options.quality < 1 || options.quality > 100))
         return fail("Image quality must be between 1 and 100.");
     if (options.width < 0 || options.height < 0 || options.width > 32768 || options.height > 32768
@@ -615,7 +794,9 @@ Plan imagePlan(const QString &source, const Format &format,
         plan.warnings << "The installed image encoder rejected the requested speed preset; using Balanced instead.";
     if (selected->coder == "JPEG")
         plan.warnings << "JPEG does not support transparency; transparent areas are filled with white.";
-    if (options.keepMetadata)
+    if (selected->coder == "ICO")
+        plan.warnings << "ICO output fits the image onto a transparent 256 × 256 canvas; source metadata is not copied.";
+    else if (options.keepMetadata)
         plan.warnings << "Metadata preservation depends on the source and output formats.";
     if (type.raw)
         plan.warnings << "Camera RAW files are decoded and developed using ImageMagick's RAW defaults; support depends on the exact camera model and compression.";

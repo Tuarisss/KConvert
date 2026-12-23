@@ -5,7 +5,7 @@ MimeType=application/pdf;
 X-KDE-Submenu=Convert with KConvert
 X-KDE-Priority=TopLevel
 X-KDE-Protocols=file,desktop
-Actions=kconvertPdf00AllPng;kconvertPdf01AllJpg;kconvertPdf10FirstPng;kconvertPdf11FirstJpg;
+Actions=kconvertPdf00AllPng;kconvertPdf01AllJpg;kconvertPdf10FirstPng;kconvertPdf11FirstJpg;kconvertPdf20Text;kconvertPdf21Docx;
 
 [Desktop Action kconvertPdf00AllPng]
 Name=All pages to PNG
@@ -26,3 +26,13 @@ Exec=kconvert --quick --format docmesh:pdf-png -- %U
 Name=First page to JPEG
 Icon=org.kconvert.KConvert
 Exec=kconvert --quick --format docmesh:pdf-jpg -- %U
+
+[Desktop Action kconvertPdf20Text]
+Name=Extract text to TXT
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:pdf-text -- %U
+
+[Desktop Action kconvertPdf21Docx]
+Name=Convert to editable DOCX (text only)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:pdf-docx -- %U

@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/pdf;
+X-KDE-Submenu=PDF tools with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertPdfTool20Rotate90;kconvertPdfTool21Rotate180;kconvertPdfTool22Rotate270;
+
+[Desktop Action kconvertPdfTool20Rotate90]
+Name=Rotate all pages 90° clockwise
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format pdftools:rotate90 -- %U
+
+[Desktop Action kconvertPdfTool21Rotate180]
+Name=Rotate all pages 180° clockwise
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format pdftools:rotate180 -- %U
+
+[Desktop Action kconvertPdfTool22Rotate270]
+Name=Rotate all pages 270° clockwise
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format pdftools:rotate270 -- %U

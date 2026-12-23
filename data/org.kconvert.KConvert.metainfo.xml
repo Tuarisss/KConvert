@@ -9,12 +9,20 @@
   <description>
     <p>KConvert is a local file conversion utility for KDE Plasma and Dolphin. Open it from the context menu of a file or from your application launcher to configure a batch of conversions.</p>
     <p>Select one or more files, choose a supported output format and configure the conversion. Available formats depend on installed conversion tools. Original files are preserved.</p>
+    <p>Convert office documents between supported editable formats, extract editable PDF text, merge selected images into one PDF, or copy locally decoded QR and barcode text without opening links.</p>
+    <p>Merge, split, rotate or size-compress PDFs, trim media, remove audio or remux compatible streams, pin custom context-menu presets, and generate QR images from the clipboard explicitly.</p>
     <p>Quick compression creates JPEG, MP4 or MP3 output under a selected per-file size limit, without opening the settings dialog. Convert any supported PDF into a folder of all rendered pages.</p>
   </description>
   <url type="homepage">https://github.com/Tuarisss/KConvert</url>
   <url type="bugtracker">https://github.com/Tuarisss/KConvert/issues</url>
   <launchable type="desktop-id">org.kconvert.KConvert.desktop</launchable>
   <releases>
+    <release version="0.3.0" date="2026-12-24">
+      <description><p>PDF page tools and bounded size compression, media trim and stream-copy tools, pinned context-menu presets, and local QR generation from the clipboard.</p></description>
+    </release>
+    <release version="0.2.0" date="2026-12-24">
+      <description><p>Office format conversions, editable PDF text extraction, image-to-PDF and ICO, ordered image merging, and local QR/barcode clipboard actions.</p></description>
+    </release>
     <release version="0.1.2" date="2026-12-24">
       <description><p>Improve cross-distribution MP3 encoder compatibility and verify context menu actions on different KDE Frameworks versions.</p></description>
     </release>

@@ -21,6 +21,7 @@ Q_SIGNALS:
     void logMessage(QString text);
     void finished(int succeeded,int failed,int cancelled);
 private:
+    int logicalCount() const;
     void next();
     void launch();
     void finishOrRetry();

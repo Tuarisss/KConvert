@@ -15,7 +15,7 @@ version=$(sed -nE 's/^project\(KConvert VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAG
 arch=$(dpkg --print-architecture)
 [[ "$arch" = amd64 ]] || { echo "Only amd64 is tested by this recipe" >&2; exit 2; }
 debversion="$version-1~$flavor"
-maintainer="${DEB_MAINTAINER:-Tuarisss <77112839+Tuarisss@users.noreply.github.com>}"
+maintainer="${DEB_MAINTAINER:-KConvert Contributors <maintainers@kconvert.invalid>}"
 [[ "$maintainer" != *$'\n'* && "$maintainer" != *$'\r'* && "$maintainer" = *'<'*'>' ]] || { echo "Invalid Maintainer field" >&2; exit 2; }
 if [[ "$maintainer" = *'@kconvert.invalid>' ]]; then
     echo "Using a placeholder Maintainer contact; set DEB_MAINTAINER to a public project contact before an official release." >&2
@@ -47,13 +47,16 @@ Package: kconvert
 Architecture: any
 Description: local KDE file conversion and compression utility
 CONTROL
+for exe in kconvert kconvert-pdf-pages kconvert-image-pdf kconvert-pdf-text kconvert-pdf-tools; do
+    [[ -x "$stage/usr/bin/$exe" ]] || { echo "Missing required executable: $exe" >&2; exit 1; }
+done
 declare -a elf_args=()
 for bin in "$stage"/usr/bin/kconvert*; do
     [[ -f "$bin" && -x "$bin" ]] || continue
     strip --strip-unneeded "$bin"
     elf_args+=("-e$bin")
 done
-(( ${#elf_args[@]} >= 2 )) || { echo "Application or required PDF helper is missing" >&2; exit 1; }
+(( ${#elf_args[@]} >= 5 )) || { echo "Application or a required document/image helper is missing" >&2; exit 1; }
 shlibs=$(cd "$tmp" && dpkg-shlibdeps -O "${elf_args[@]}")
 deps=$(printf '%s\n' "$shlibs" | sed -n 's/^shlibs:Depends=//p')
 [[ -n "$deps" ]] || { echo "Could not derive shared library dependencies" >&2; exit 1; }
@@ -89,11 +92,10 @@ Architecture: $arch
 Maintainer: $maintainer
 Section: utils
 Priority: optional
-Homepage: https://github.com/Tuarisss/KConvert
 Installed-Size: $size
 Depends: $deps
 Recommends: imagemagick, ffmpeg, poppler-utils
-Suggests: libreoffice, blender, dcraw, dolphin
+Suggests: libreoffice, blender, dcraw, dolphin, qpdf, ghostscript, qrencode
 Description: local file conversion and compression for KDE Plasma and Dolphin
  KConvert offers native Qt 6 batch conversion and strict size-target
  compression through KDE context menus and an options dialog.

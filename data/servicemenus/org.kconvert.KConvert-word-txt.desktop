@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.text-template;application/rtf;text/rtf;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertWordTxt;
+
+[Desktop Action kconvertWordTxt]
+Name=Convert to TXT (plain text)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:txt -- %U

@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=video/*;
+X-KDE-Submenu=Media tools with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertMedia20RemuxMp4;kconvertMedia21RemuxMkv;kconvertMedia22RemuxWebm;kconvertMedia23RemuxMov;
+
+[Desktop Action kconvertMedia20RemuxMp4]
+Name=Remux to MP4 (no re-encode)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:remux-mp4 -- %U
+
+[Desktop Action kconvertMedia21RemuxMkv]
+Name=Remux to MKV (no re-encode)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:remux-mkv -- %U
+
+[Desktop Action kconvertMedia22RemuxWebm]
+Name=Remux to WebM (no re-encode)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:remux-webm -- %U
+
+[Desktop Action kconvertMedia23RemuxMov]
+Name=Remux to MOV (no re-encode)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format media:remux-mov -- %U

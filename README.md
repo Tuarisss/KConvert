@@ -1,253 +1,64 @@
-<p align="center">
-  <img src="data/org.kconvert.KConvert.svg" alt="KConvert application icon" width="72" height="72">
-</p>
+<p align="center"><img src="data/org.kconvert.KConvert.svg" alt="KConvert icon" width="72" height="72"></p>
 
 # KConvert
 
 **Right-click. Convert. Compress. Keep your originals.**
 
-KConvert is a native Qt 6 file converter for KDE Plasma and Dolphin. Convert or compress a file directly from its context menu, without opening another application first. When you need more control, a native settings dialog gives you batch processing, encoder options, presets and a custom output location.
+KConvert is a native Qt 6 converter for Dolphin and the KDE Plasma 6 desktop. Right-click files to convert or compress them immediately, or open **Convert with options...** for batch jobs, encoder settings, presets, progress and cancellation. Everything runs locally. No account, upload, background service or subscription is required; originals and existing outputs are preserved.
 
-Everything runs locally with your installed conversion engines. No account, upload, background service or subscription is required.
+**Development version:** 0.3.0 · **License:** GPL-3.0-or-later · **Desktop:** KDE Plasma 6 / KDE Frameworks 6
 
-**Release:** 0.1.2 · **License:** GPL-3.0-or-later · **Desktop:** KDE Plasma 6
+[Current public releases](https://github.com/Tuarisss/KConvert/releases) · [KDE Store](https://store.kde.org/p/2385159/) · [Issues](https://github.com/Tuarisss/KConvert/issues)
 
-[Install](#installation) · [How to use](#how-to-use) · [Formats](#formats-and-conversion-engines)
+## What you can convert
 
-[Source repository](https://github.com/Tuarisss/KConvert) · [GitHub releases](https://github.com/Tuarisss/KConvert/releases) · [KDE Store](https://store.kde.org/p/2385159/) · [Report an issue](https://github.com/Tuarisss/KConvert/issues)
+| Input | Output and actions |
+| --- | --- |
+| Images and supported camera RAW | JPEG, PNG, WebP, AVIF, HEIC, TIFF, BMP, GIF, JPEG XL, ICO and PDF; convert each image to PDF or merge selected images into one PDF |
+| PDF | First/all pages as PNG or JPEG, extracted TXT, editable text-only DOCX; merge, split, rotate, compress |
+| Word / ODT / RTF / plain TXT¹ | PDF, DOCX, ODT, plain TXT |
+| Excel / ODS / CSV | PDF, XLSX, ODS, first-sheet CSV |
+| PowerPoint / ODP | PDF, PPTX, ODP |
+| Video | MP4, MKV, MOV, WebM, animated GIF; trim, extract/remove audio, remux without re-encoding |
+| Audio | MP3, WAV, FLAC, Ogg, AAC and M4A; trim, compatible remux in options |
+| 3D meshes | STL, OBJ, PLY, optional 3MF; geometry only |
+| Raster images containing codes | Copy QR / barcode content; one unique text value copies immediately, several values open a chooser |
+| Folder / app | Generate a local QR PNG from explicit clipboard content |
 
-![Actual Dolphin context menu showing KConvert's JPEG compression shortcuts for 50 KB, 100 KB, 1 MB, 5 MB, 10 MB and custom size](screenshots/context-compress.png)
+¹ Plain TXT input is available in **Convert with options...** only; quick Office actions do not use the broad `text/plain` MIME class.
 
-*Real Dolphin context menu, captured on an isolated virtual display with synthetic files and installed KConvert actions. Only the surrounding framebuffer was cropped; the menu itself is unmodified. Plasma Folder View uses the same KIO service-menu provider.*
+**Compression:** JPEG quick limits of 50 KB, 100 KB, 1 MB, 5 MB and 10 MB; MP4/MP3 and PDF limits of 1, 5 and 10 MB; custom limits where supported. PDF compression may reduce image quality. Limits are decimal maximums, not exact padded sizes. Small photo presets permit resizing; other quick presets keep dimensions. If the limit cannot be met, no oversized output is published.
 
-## Features
+**PDF and Office:** All-page exports create a new adjacent folder with numbered images. Image merging creates one new PDF in the selected order. PDF-to-DOCX extracts editable text, not the original page layout; no OCR or scanned-image text recognition. PDF text extraction rejects textless, encrypted, malformed or oversized PDFs. Office conversions require LibreOffice; PDF extraction requires Poppler. CSV input is UTF-8 comma-separated, and export uses first-sheet values only, not formulas, formatting or additional sheets. Import formula-like text as text when reopening a CSV in a spreadsheet application. Office document handling disables macros, link updates and active content, but is not a full sandbox or output sanitizer.
 
-- **One-click conversion** in Dolphin and on a Plasma Folder View desktop. Choose a format and the job starts immediately.
-- **Strict file-size limits.** Use quick compression presets or enter your own KB, MB or byte limit. An oversized result is never published.
-- **Batch jobs** with progress, cancellation, per-file results and native desktop notifications.
-- **PDF all-page export.** Render every page as a PNG or JPEG in its own new folder.
-- **Advanced settings** for quality, dimensions, metadata, codecs, bitrate and supported hardware acceleration.
-- **Reusable presets** and explicit per-format quick defaults. Fast, Balanced and Quality encoding options where supported.
-- **Originals stay intact.** Results have collision-safe names; existing files and folders are not replaced.
+**PDF tools:** Merge 2–100 PDFs in selection order, split one PDF into a new folder of single-page PDFs, or rotate all pages by 90°, 180° or 270° (choose a page range in options). Merge/split/rotate retain page contents without rasterizing them; metadata, forms, bookmarks, attachments, links and digital signatures may not survive. Rotation needs qpdf. PDF compression copies an already-small document or attempts lossless optimization when possible before bounded Ghostscript compression; it may reduce image resolution/quality or rewrite interactive structure. Limits include 500 pages, 512 MiB per PDF and 1 GiB aggregate data. Encrypted or malformed files are rejected, and an oversized output is not published.
+
+**Media tools:** Trim a single audio/video file using start/end times; precise cuts may re-encode, and a compatible stream-copy cut may start at a keyframe. Remove audio from a video or remux to a compatible container without re-encoding. An incompatible stream/container fails instead of silently re-encoding or dropping streams.
+
+**QR and barcodes:** Choose **Copy QR / barcode content** for up to 32 selected raster images. Detection is local; the content is copied as plain text, never opened as a URL or executed. This is barcode decoding, not OCR. The static context action cannot know whether an image contains a code until selected. SVG is excluded. QR/barcode reading requires a build with ZXing-C++ support. To generate a QR PNG, use **Generate QR code from clipboard...** on a local folder or the app button. KConvert reads clipboard content only after this explicit action. The app asks for a destination and confirmation; the folder action saves directly there. It never echoes, opens or executes the clipboard text. QR generation requires qrencode.
+
+**Pinned presets:** Save and pin a compatible conversion preset to place it in the local **KConvert Presets** submenu. Exact saved settings are reused, including size caps and metadata options. Unpin removes the generated menu; settings survive uninstall.
+
+Available codecs, camera RAW variants and geometry formats depend on installed conversion engines. Mesh conversion does not preserve slicer settings, materials or project metadata. Older KDE Frameworks may sort the same menu entries differently.
 
 ## Installation
 
-KConvert targets **Linux with KDE Plasma 6 / KDE Frameworks 6**. Both Dolphin and the desktop use KDE's KIO service-menu mechanism, so no additional plugin for the desktop is required. Plasma 5 is not supported.
+Use KDE Plasma 6 (Plasma 5 is not supported).
 
-### Native packages — no compilation
+**Native package, no compilation:** Download a verified release asset matching your distribution, architecture and runtime ABI. Verify the SHA-256 checksum first. Install with `pacman -U` (Arch), `apt install ./package.deb` (Debian/Ubuntu), `dnf install ./package.rpm` (Fedora) or `zypper install ./package.rpm` (openSUSE), using administrator privileges as appropriate. These commands do not make a package available before it is released; the 0.3.0 development candidate is not yet a public release. Arch users should keep the entire system synchronized; do not force partial upgrades or bypass dependencies.
 
-Download the matching package from [KConvert 0.1.2](https://github.com/Tuarisss/KConvert/releases/tag/v0.1.2) and verify its checksum against the release's SHA-256 checksum list before installing.
-
-| Distribution | Package | Status |
-| --- | --- | --- |
-| Arch Linux (x86_64, current runtime) | `kconvert-0.1.2-1-x86_64.pkg.tar.zst` | Verified |
-| Debian 13.8 (amd64) | `kconvert_0.1.2-1.debian13_amd64.deb` | Verified |
-| Ubuntu 26.04.1 LTS (amd64) | `kconvert_0.1.2-1.ubuntu26.04_amd64.deb` | Verified |
-| Fedora 44 (x86_64) | `kconvert-0.1.2-1.fc44.x86_64.rpm` | Verified; same RPM also runtime-tested on Fedora 45 |
-| openSUSE Tumbleweed, snapshot 20261222 (x86_64) | `kconvert-0.1.2-1.tw20261222.x86_64.rpm` | Verified |
-
-Run the command for your distribution in the directory containing the downloaded package:
+**Build and install from source:** From an extracted archive or checkout, run:
 
 ```bash
-# Arch
-sudo pacman -U ./kconvert-0.1.2-1-x86_64.pkg.tar.zst
-
-# Debian 13
-sudo apt install ./kconvert_0.1.2-1.debian13_amd64.deb
-
-# Ubuntu 26.04 LTS
-sudo apt install ./kconvert_0.1.2-1.ubuntu26.04_amd64.deb
-
-# Fedora 44 (also runtime-tested on Fedora 45)
-sudo dnf install ./kconvert-0.1.2-1.fc44.x86_64.rpm
-
-# openSUSE Tumbleweed
-sudo zypper install ./kconvert-0.1.2-1.tw20261222.x86_64.rpm
-```
-
-These binary packages require their matching distribution runtime libraries. Do not mix packages from different distributions. Optional conversion engines and platform-specific codec limitations are listed below. The AUR package is not published yet; Arch users can install the native package directly.
-
-> **Upgrading from a different installation method?** Uninstall the old per-user, KDE Store or distribution-package copy first. Keeping two copies installed can show duplicate menu actions.
-
-### Install from source — one command
-
-For any supported Plasma 6 distribution with the required development packages:
-
-```bash
-tar -xzf KConvert-0.1.2-source.tar.gz
-cd KConvert-0.1.2
 ./scripts/install.sh
 ```
 
-If you already have the source checkout, simply run `./scripts/install.sh` from its root.
+The installer builds locally and installs into your XDG user data directories. It does not automatically request root access, and the menu persists after reboot. Use `./scripts/install.sh --dependencies` to print distribution-specific dependency suggestions. Compilers, CMake, Qt 6 and KF6 KIO development files are required for source builds. Optional features use ImageMagick, FFmpeg, LibreOffice (Writer/Calc/Impress as needed), Poppler, qpdf, Ghostscript, qrencode, Blender, lib3mf/libzip and ZXing-C++ development packages. Install the optional libraries before building if you want their compiled features.
 
-The script builds KConvert and installs its executable, helpers, application launcher and KIO menus for your current user. It does not require administrator privileges for the build or installation, and persistent menu discovery does not require a daemon or autostart entry. You can move or delete the original source folder afterward.
+**QR build packages:** `zxing-cpp` (Arch), `libzxing-dev` (Debian/Ubuntu), `zxing-cpp-devel` (Fedora/openSUSE). See the dependency suggestions for other format engines.
 
-To install missing build dependencies first, the script can suggest the distribution's package-manager command and ask your permission:
+To update a per-user installation, run the same installer again. Use `./scripts/uninstall.sh` to remove it without deleting preferences or your files. For switching between per-user, KDE Store and system-package installation methods, uninstall the previous copy first to avoid duplicated or shadowed menu entries.
 
-```bash
-./scripts/install.sh --install-deps
-```
+This compact source candidate contains the complete production application, service-menu assets, and build/install recipes. Its `src/` and `data/` trees match the independently tested private source `4f73e9fdca067793115070ac2a0499c4a2ecb0d5` byte for byte. Internal regression fixtures and verification logs are maintained separately. Build manually with `cmake -S . -B build -DBUILD_TESTING=OFF` and `cmake --build build`, or use the installer above.
 
-Only the package-manager phase can request `sudo`. To print the required and optional package suggestions without installing anything, use `./scripts/install.sh --dependencies`.
-
-<details>
-<summary>Build dependencies by distribution</summary>
-
-KConvert needs a C++20 compiler, CMake 3.20+, Qt 6.4+ and KDE Frameworks 6 (or the higher Qt version required by your installed Frameworks).
-
-| Distribution | Build packages |
-| --- | --- |
-| Arch Linux | `base-devel cmake ninja qt6-base kio extra-cmake-modules` |
-| Debian 13 / compatible Ubuntu releases | `build-essential cmake ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules` |
-| Fedora KDE | `gcc-c++ cmake ninja-build qt6-qtbase-devel kf6-kio-devel extra-cmake-modules` |
-| openSUSE Tumbleweed | `gcc-c++ cmake ninja qt6-base-devel kf6-kio-devel extra-cmake-modules` |
-
-For optional 3MF mesh support, the build also needs lib3mf 2.x and libzip development packages and pkg-config. The helper is omitted when those packages are unavailable or too old: for example, Debian 13's official lib3mf development package is 1.x. Other KConvert features still work. Package names and versions vary by distribution release.
-
-</details>
-
-### KDE Store
-
-KConvert is available on the [KDE Store](https://store.kde.org/p/2385159/). Its source-install archive, `KConvert-0.1.2-kde-store.tar.gz`, is also available on the GitHub release.
-
-Install it in Dolphin through **Settings → Configure Dolphin → Context Menu → Download New Services**. The archive can also be installed locally:
-
-```bash
-servicemenuinstaller install ./KConvert-0.1.2-kde-store.tar.gz
-```
-
-This route builds locally and needs the development packages above; it never silently downloads binaries or elevates privileges.
-
-## How to use
-
-1. Select one or more compatible files in **Dolphin** or directly on your **Plasma desktop** (Folder View layout).
-2. Right-click → **Convert with KConvert** → choose a format. The conversion starts immediately and saves the result beside the original.
-3. For more control, choose **Convert with options...**. Select a format, tune the available settings and optionally choose another output directory.
-4. Follow the progress and open the output folder when the job finishes. You can cancel a running batch.
-
-The application can also be opened from the application menu. Select compatible files together; unrelated formats may need separate batches. KDE controls service-menu order and grouping; older Frameworks versions may place the same actions in a different order.
-
-![Actual Dolphin context menu with Convert with KConvert, AVIF, JPEG, PNG, WebP and conversion options](screenshots/context-convert.png)
-
-In the options dialog, save named presets for later or choose **Quick actions → Set as defaults** to apply current ordinary format settings to subsequent one-click conversions. **Reset** restores the standard defaults. Quick actions always save beside the source.
-
-### Compress to a maximum file size
-
-Right-click → **Compress with KConvert**.
-
-| Input | Instant presets |
-| --- | --- |
-| Images | JPEG ≤ 50 KB or 100 KB (**may resize**); JPEG ≤ 1, 5 or 10 MB |
-| Video | MP4 ≤ 1, 5 or 10 MB |
-| Audio | MP3 ≤ 1, 5 or 10 MB |
-| All compatible types | **Custom size...** — arbitrary positive limit in KB, MB or bytes |
-
-The two smallest JPEG shortcuts explicitly allow reducing dimensions. Other shortcuts keep dimensions unless you supplied explicit resize settings. Custom compression defaults to 100 KB for images and 1 MB for audio/video, remembers the last custom size and unit, and only reduces dimensions automatically if you enable **Allow reducing dimensions if needed**.
-
-![KConvert custom compression dialog with an editable 100 KB limit, output format, optional resizing and encoding speed](screenshots/custom-size.png)
-
-The cap is **per output file**. Units are decimal: 1 KB = 1,000 bytes; 1 MB = 1,000,000 bytes. It is a maximum, not a promise to pad a result to an exact number of bytes.
-
-KConvert can vary quality or bitrate, and retry within a bounded budget. If the chosen settings cannot meet the limit, the job reports failure without saving an oversized result. Results may be smaller than requested. The original is never removed.
-
-Supported lossy JPEG, WebP, AVIF, HEIC and audio/video encoders can provide strict size targets. PDF first-page-to-JPEG also supports a single-image limit. Entire PDF documents, all-page output folders, geometry files, lossless encoders and animated GIF do not support this feature.
-
-### Export every PDF page
-
-Choose **All pages to PNG** or **All pages to JPEG** in the PDF context menu. A PDF named `Report.pdf` produces a new adjacent `Report-pages/` folder containing numbered images such as `page-001.png`, `page-002.png` and so on. If that folder already exists, KConvert creates a distinct one (for example, `Report-pages-2`).
-
-![Actual Dolphin PDF context menu: all pages or first page to PNG/JPEG and advanced options](screenshots/context-pdf.png)
-
-**First page to PNG** and **First page to JPEG** remain available when you only need one image. In **Convert with options...**, choose the all-page or first-page format explicitly and set the destination if needed.
-
-![KConvert PDF all-page PNG conversion with separate output folder hint and strict size limit disabled](screenshots/pdf-all-pages.png)
-
-The all-page folder is published only on complete success. Encrypted, malformed or excessive PDFs are rejected rather than silently truncated. The worker limits a document to 500 pages and bounded raster dimensions (8,192 pixels per edge, 32 megapixels per page); split or resize larger documents as appropriate. All-page rendering requires Poppler's `pdfinfo` and `pdftoppm`.
-
-## Formats and conversion engines
-
-KConvert uses installed open-source tools instead of bundling every possible codec. It detects actual format and encoder capabilities; unavailable formats explain which dependency is missing.
-
-| Input family | Example outputs | Optional engine |
-| --- | --- | --- |
-| Raster images and supported camera RAW | JPEG, PNG, WebP, AVIF, HEIC, TIFF, BMP, GIF, JPEG XL | ImageMagick 7 (`magick`) or 6 (`convert`), relevant delegates |
-| Video | MP4, MKV, MOV, WebM, animated GIF or extracted audio | FFmpeg and FFprobe |
-| Audio | MP3, FLAC, WAV, Ogg, AAC, M4A | FFmpeg and FFprobe |
-| Office documents | PDF | LibreOffice |
-| PDF | First or all pages as PNG/JPEG | Poppler utilities |
-| 3D meshes | STL, OBJ, PLY, 3MF | Blender / optional lib3mf helper |
-
-Install only the engines you need. See `./scripts/install.sh --dependencies` for package-manager examples appropriate for your distribution.
-
-<details>
-<summary>Native package codec and 3MF notes</summary>
-
-- The optional native **3MF helper** is included in the Arch and Fedora packages. It is not bundled for Debian, Ubuntu or Tumbleweed because their official SDK is too old or unavailable; other supported mesh conversions still work with Blender.
-- **Fedora:** `sudo dnf install ImageMagick-heic` adds the verified AVIF encoder. HEIC writing was unavailable in the tested codec configuration. Fedora's lib3mf 2.2 direct STL reader does not accept ASCII STL; use a binary STL for that workflow.
-- **openSUSE Tumbleweed:** optional H.264 encoding requires the real, signed codec package from the official OpenH264 codec repository. The distribution's placeholder libopenh264 cannot encode. Other locally supported codecs can be used without H.264.
-
-</details>
-
-Important limitations:
-
-- RAW decoding depends on the camera and compression format; this is conversion/development, not a RAW editor. Some animated or multipage image conversions produce a single image. The video pipeline supports animated GIF.
-- Mesh conversion is **geometry only**. Materials, color, UVs, textures, animation, supports, slicer profiles and other project-specific data may be lost.
-- FFmpeg and ImageMagick distributions differ in their codec/delegate builds. Hardware encoding is offered only where a probe confirms support; software encoding remains available where appropriate.
-- Metadata preservation is best-effort. Optional metadata stripping is not a security-grade anonymizer.
-- Files must be local and readable. Remote KIO URLs are not converted directly.
-
-## Command line
-
-Native packages expose `kconvert` on your PATH. For a per-user source installation, the executable is `${XDG_DATA_HOME:-$HOME/.local/share}/kconvert/bin/kconvert`.
-
-```bash
-# Replace kconvert with the installed executable path if needed.
-kconvert --list-formats -- "photo.nef"
-kconvert --quick --format image:webp -- "photo.jpg"
-kconvert --quick --format image:jpeg --target-bytes 100000 --allow-downscale -- "photo.jpg"
-kconvert --compress-options -- "photo.jpg"
-kconvert --quick --format docmesh:pdf-all-png -- "Report.pdf"
-kconvert --headless --format image:jpeg --quality 90 --output-directory "$HOME/Pictures" -- "photo.webp"
-```
-
-Use `--help` for current options. For headless operation without a desktop session, set `QT_QPA_PLATFORM=offscreen`. The `--` separator protects filenames starting with a hyphen from being interpreted as options.
-
-## Uninstall
-
-- **Arch:** `sudo pacman -R kconvert`.
-- **Debian / Ubuntu:** `sudo apt remove kconvert`.
-- **Fedora:** `sudo dnf remove kconvert`.
-- **openSUSE Tumbleweed:** `sudo zypper remove kconvert`.
-- **Source installation:** run `./scripts/uninstall.sh` from the source checkout or extracted archive.
-- **KDE Store:** remove KConvert through Dolphin's **Download New Services** interface, or use `servicemenuinstaller uninstall` with the same archive.
-
-Uninstalling removes KConvert's application and context-menu files only. Your original files, converted outputs, settings and named presets remain.
-
-## Build from a Git checkout
-
-The public 0.1.2 source contains the complete production application, service-menu assets, and build/install recipes. Its `src/` and `data/` trees match the independently tested internal source revision `7ac7b69240d7d0d5de24e89de8caaddb273805ad` byte for byte. Internal regression fixtures and verification logs are not included in this compact public tree.
-
-The recommended source installation is `./scripts/install.sh` (see [Installation](#installation)). To build manually:
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build build --parallel 2
-./scripts/install.sh --binary build/kconvert
-```
-
-### Release verification
-
-All five native 0.1.2 builds passed the eight internal CTest suites, package-manager installation and runtime smoke checks on their matching distributions. The Fedora 44 RPM also passed a fresh runtime check on Fedora 45.
-
-- **Arch:** verified on the development Plasma 6 system, including real KIO launches for file and desktop URLs, per-user upgrade and actual photo, MP3 and multi-page PDF conversions.
-- **Fedora / Tumbleweed:** actual KIO QAction launches for both URL schemes and native conversion checks in isolated sessions.
-- **Debian / Ubuntu:** KIO menu provider labels and launch arguments, headless conversions, installation and runtime checks in clean distribution environments. A full desktop compositor session was not exercised.
-
-The screenshots above are real Dolphin context menus and Qt dialogs captured against synthetic fixtures in isolated test displays. Exact size caps, source preservation, multi-page PDF folders and installer/update/removal behavior are verified by the internal test suites; graphical desktop behavior was not claimed for every distribution.
-
-## License and privacy
-
-KConvert is distributed under the **GNU General Public License, version 3 or later** ([LICENSE](LICENSE)). External conversion tools retain their own licenses.
-
-Conversion runs on your computer. KConvert itself does not send files to a cloud conversion service or require an account or network connection for conversion. External engines run locally and retain their own security and privacy behavior. KConvert is an independent project and is not affiliated with or endorsed by KDE e.V.
+KConvert is an independent project, not an official KDE application.

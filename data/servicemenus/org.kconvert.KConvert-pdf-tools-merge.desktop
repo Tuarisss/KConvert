@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/pdf;
+X-KDE-Submenu=PDF tools with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+X-KDE-MinNumberOfUrls=2
+X-KDE-MaxNumberOfUrls=100
+Actions=kconvertPdfTool00Merge;
+
+[Desktop Action kconvertPdfTool00Merge]
+Name=Merge selected PDFs into one PDF
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format pdftools:merge -- %U

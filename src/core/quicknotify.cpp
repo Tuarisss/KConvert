@@ -61,8 +61,8 @@ void QuickNotifications::addWarning(const QString &warning){
     if(warning.startsWith(QStringLiteral("Attempt "))||warning.startsWith(QStringLiteral("Output: "))||warning.startsWith(QStringLiteral("Published ")))return;
     if(warnings_.size()<2&&!warnings_.contains(warning))warnings_<<warning.left(240);
 }
-void QuickNotifications::attach(ConversionQueue *queue,int total,qint64 targetBytes){
-    queue_=queue;total_=total;targetBytes_=targetBytes;elapsed_.start();
+void QuickNotifications::attach(ConversionQueue *queue,int total,qint64 targetBytes,int aggregateInputs,bool aggregateDocuments){
+    queue_=queue;total_=total;targetBytes_=targetBytes;aggregateInputs_=aggregateInputs;aggregateDocuments_=aggregateDocuments;elapsed_.start();
     connect(queue,&ConversionQueue::itemStarted,this,[this](int,int,const QString &source){
         current_=QFileInfo(source).fileName();activeProgress_=-1;update();
     });
@@ -75,9 +75,14 @@ void QuickNotifications::attach(ConversionQueue *queue,int total,qint64 targetBy
     connect(queue,&ConversionQueue::itemFinished,this,[this](int,int,const QString &source,const QString &output,const QString &error){
         if(!error.isEmpty()&&!error.startsWith(QStringLiteral("Cancelled"))&&errors_.size()<3)
             errors_.append(QFileInfo(source).fileName()+QStringLiteral(": ")+error.left(400));
+        else if(error.isEmpty()&&aggregateInputs_>0&&!output.isEmpty())
+            folderResults_.append(QFileInfo(output).fileName());
         else if(error.isEmpty()&&QFileInfo(output).isDir()&&folderResults_.size()<3){
-            const auto count=QDir(output).entryList(QDir::Files|QDir::NoDotAndDotDot).size();
-            folderResults_.append(QStringLiteral("%1: %2 page image(s)").arg(QFileInfo(output).fileName()).arg(count));
+            const QDir folder(output);
+            const auto count=folder.entryList(QDir::Files|QDir::NoDotAndDotDot).size();
+            const bool pdfPages=folder.entryList({QStringLiteral("*.pdf")},QDir::Files|QDir::NoDotAndDotDot).size()==count;
+            folderResults_.append((pdfPages?QStringLiteral("%1: %2 PDF page file(s)"):QStringLiteral("%1: %2 page image(s)"))
+                                  .arg(QFileInfo(output).fileName()).arg(count));
         }
     });
     connect(queue,&ConversionQueue::logMessage,this,&QuickNotifications::addWarning);
@@ -86,17 +91,22 @@ void QuickNotifications::attach(ConversionQueue *queue,int total,qint64 targetBy
 }
 void QuickNotifications::update(bool force){
     if(final_||progressDismissed_||!enabled_||(!force&&elapsed_.elapsed()<750))return;
-    auto body=QStringLiteral("%1 of %2 files completed").arg(completed_).arg(total_)
-                   +(current_.isEmpty()?QString{}:QStringLiteral("\n")+current_);
+    auto body=aggregateInputs_>0?(aggregateDocuments_?QStringLiteral("%1 selected PDFs → one PDF"):QStringLiteral("%1 selected images → one PDF")).arg(aggregateInputs_):
+        QStringLiteral("%1 of %2 files completed").arg(completed_).arg(total_)
+            +(current_.isEmpty()?QString{}:QStringLiteral("\n")+current_);
     if(targetBytes_>0)body+=QStringLiteral("\nLimit: %1 bytes per file").arg(targetBytes_);
     const int value=total_>0?std::clamp((completed_*100+std::max(0,activeProgress_))/total_,0,99):-1;
-    message(targetBytes_>0?QStringLiteral("Compressing files…"):QStringLiteral("Converting files…"),body,true,false,value);
+    message(aggregateInputs_>0?(aggregateDocuments_?QStringLiteral("Merging PDFs…"):QStringLiteral("Merging images…")):
+            (targetBytes_>0?QStringLiteral("Compressing files…"):QStringLiteral("Converting files…")),body,true,false,value);
     elapsed_.restart();
 }
 void QuickNotifications::onFinished(int succeeded,int failed,int cancelled){
     final_=true;
-    QString body=QStringLiteral("%1 converted · %2 failed · %3 cancelled.\nOriginal files are unchanged.")
-        .arg(succeeded).arg(failed).arg(cancelled);
+    QString body=aggregateInputs_>0?
+        (succeeded>0?(aggregateDocuments_?QStringLiteral("Created one PDF from %1 PDFs.\nOriginal files are unchanged."):QStringLiteral("Created one PDF from %1 images.\nOriginal files are unchanged.")).arg(aggregateInputs_):
+                     QStringLiteral("No merged PDF was published.\nOriginal files are unchanged.")):
+        QStringLiteral("%1 converted · %2 failed · %3 cancelled.\nOriginal files are unchanged.")
+            .arg(succeeded).arg(failed).arg(cancelled);
     if(targetBytes_>0&&succeeded>0)body+=QStringLiteral("\nEvery successful output is at most %1 bytes.").arg(targetBytes_);
     if(!folderResults_.isEmpty())body+=QLatin1Char('\n')+folderResults_.join(QLatin1Char('\n'));
     if(!errors_.isEmpty())body+=QLatin1Char('\n')+errors_.join(QLatin1Char('\n'));

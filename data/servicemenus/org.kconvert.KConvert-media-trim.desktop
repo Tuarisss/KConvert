@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=video/*;audio/*;
+X-KDE-Submenu=Media tools with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+X-KDE-MaxNumberOfUrls=1
+Actions=kconvertMedia00Trim;
+
+[Desktop Action kconvertMedia00Trim]
+Name=Trim media...
+Icon=org.kconvert.KConvert
+Exec=kconvert --format media:trim -- %U

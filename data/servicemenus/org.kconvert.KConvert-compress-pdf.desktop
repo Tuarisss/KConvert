@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/pdf;
+X-KDE-Submenu=Compress with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertSize00;kconvertSize01;kconvertSize02;kconvertZZCustom;
+
+[Desktop Action kconvertSize00]
+Name=PDF ≤ 1 MB (may reduce image quality)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format pdftools:compress --target-bytes 1000000 -- %U
+
+[Desktop Action kconvertSize01]
+Name=PDF ≤ 5 MB (may reduce image quality)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format pdftools:compress --target-bytes 5000000 -- %U
+
+[Desktop Action kconvertSize02]
+Name=PDF ≤ 10 MB (may reduce image quality)
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format pdftools:compress --target-bytes 10000000 -- %U
+
+[Desktop Action kconvertZZCustom]
+Name=Custom size...
+Icon=org.kconvert.KConvert
+Exec=kconvert --compress-options --format pdftools:compress -- %U

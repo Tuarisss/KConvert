@@ -26,6 +26,7 @@ qt=$(version_of qt6-base)
 kio=$(version_of kio)
 kc=$(version_of kcoreaddons)
 lib3mf=$(version_of lib3mf)
+zxing=$(version_of zxing-cpp)
 glibc=$(version_of glibc)
 stdcpp=$(version_of libstdc++)
 libzip=$(pacman -Qi libzip | sed -nE 's/^Provides[[:space:]]*:[[:space:]]*(libzip\.so=[0-9]+-[0-9]+).*/\1/p')
@@ -48,6 +49,7 @@ sed -e "s|@VERSION@|$version|g" \
     -e "s|@KIO_MIN@|$kio|g" \
     -e "s|@KCOREADDONS_MIN@|$kc|g" \
     -e "s|@LIB3MF_MIN@|$lib3mf|g" \
+    -e "s|@ZXING_MIN@|$zxing|g" \
     -e "s|@GLIBC_MIN@|$glibc|g" \
     -e "s|@LIBSTDCPP_MIN@|$stdcpp|g" \
     -e "s|@LIBZIP_ABI@|$libzip|g" \
@@ -73,13 +75,14 @@ if command -v namcap >/dev/null; then
 fi
 mkdir "$tmp/stage"
 bsdtar -xf "$output/$name" -C "$tmp/stage"
-for executable in kconvert kconvert-pdf-pages kconvert-mesh3mf; do
+for executable in kconvert kconvert-pdf-pages kconvert-image-pdf kconvert-pdf-text kconvert-pdf-tools kconvert-mesh3mf; do
   test -x "$tmp/stage/usr/bin/$executable"
   if ldd "$tmp/stage/usr/bin/$executable" | grep 'not found'; then
     echo "Missing runtime library: $executable" >&2; exit 1
   fi
 done
-test "$(find "$tmp/stage/usr/share/kio/servicemenus" -type f -name 'org.kconvert.KConvert-*.desktop' -executable | wc -l)" -eq 10
+test "$(find "$tmp/stage/usr/share/kio/servicemenus" -type f -name 'org.kconvert.KConvert-*.desktop' -executable | wc -l)" -eq 28
+ldd "$tmp/stage/usr/bin/kconvert" | grep -i 'libzxing' >/dev/null
 desktop-file-validate "$tmp/stage/usr/share/applications/org.kconvert.KConvert.desktop"
 QT_QPA_PLATFORM=offscreen "$tmp/stage/usr/bin/kconvert" --version | grep -Fx "KConvert $version"
 # Separate precompiled /usr payload for a future binary package recipe.

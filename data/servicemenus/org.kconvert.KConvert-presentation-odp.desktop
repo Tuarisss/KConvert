@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.presentation-template;
+X-KDE-Submenu=Convert with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+Actions=kconvertPresentationOdp;
+
+[Desktop Action kconvertPresentationOdp]
+Name=Convert to ODP
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format docmesh:odp -- %U

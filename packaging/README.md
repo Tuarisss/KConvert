@@ -7,7 +7,7 @@ existing release tags.
 ## Build release candidates on GitHub
 
 Open **Actions → Build release candidates (no publication) → Run workflow**.
-Use the full commit SHA and matching project version. The version defaults to KConvert 0.1.2, but the full source commit SHA must
+Use the full commit SHA and matching project version. The version defaults to KConvert 0.3.0, but the full source commit SHA must
 be entered explicitly. The RPM wrappers pass the validated source version into their specifications;
 review packaging metadata deliberately for each new release.
 A public package maintainer contact is optional at this stage; set one before
@@ -23,10 +23,10 @@ identical binary hashes across rebuilds are not guaranteed. If a pinned image
 or its repository snapshot is no longer available, update it as a reviewed
 change instead of silently falling back to another distribution or release.
 
-Each package job builds the production source, verifies installation of the package in
+Each package job builds production source and verifies installation of the package in
 its disposable target image, checks ELF dependencies, the desktop launcher,
 icon and persistent KIO service-menu files, and performs strict-size JPEG compression
-as a fresh unprivileged user. Detailed regression tests are maintained separately from the compact public source release. This is not a full graphical desktop or hardware test.
+as a fresh unprivileged user. Detailed internal regression tests are maintained separately; this is not a full graphical desktop or hardware test.
 
 The final downloadable artifact contains verified native package candidates,
 source archives, SHA-256 checksums, build environment records, and explicit
@@ -49,10 +49,10 @@ service-menu IDs as the native system package, so review/uninstall the old
 per-user deployment before migrating if it would otherwise shadow a new
 system installation. User settings and originals are not a package payload.
 
-The conversion engines remain optional/recommended dependencies as appropriate
+PDF tools use Poppler, qpdf for rotation and lossless optimization, Ghostscript for size-target compression, and qrencode for local QR generation. These feature engines remain optional runtime dependencies; native build/test images install them. The conversion engines remain optional/recommended dependencies as appropriate
 for each native package manager. In particular, LibreOffice and Blender are
 large optional additions; some formats are unavailable without an appropriate
-engine/codec. The native 3MF helper is included only when the target provides
+engine/codec. QR and barcode support requires ZXing-C++ at build time. Native release recipes include and verify its linked library; source-only installations may opt out. The native 3MF helper is included only when the target provides
 compatible lib3mf (>=2, with the required C++ SDK) and libzip development files.
 
 `build-container.sh` is intended only for the disposable GitHub Docker job and

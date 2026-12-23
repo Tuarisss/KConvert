@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=application/pdf;
+X-KDE-Submenu=PDF tools with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+X-KDE-MaxNumberOfUrls=1
+Actions=kconvertPdfTool10Split;
+
+[Desktop Action kconvertPdfTool10Split]
+Name=Split into single-page PDFs
+Icon=org.kconvert.KConvert
+Exec=kconvert --quick --format pdftools:split -- %U

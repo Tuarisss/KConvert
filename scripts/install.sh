@@ -109,10 +109,13 @@ fi
 [[ -f "$binary" && -x "$binary" ]] || die "The compiled executable does not exist: $binary"
 binary=$(realpath -- "$binary")
 helper="$(dirname -- "$binary")/kconvert-mesh3mf"
-pdf_helper="$(dirname -- "$binary")/kconvert-pdf-pages"
-[[ -f "$pdf_helper" && -x "$pdf_helper" ]] || die "Required PDF pages helper missing next to compiled application: $pdf_helper"
+# Validate every mandatory sibling before changing any installed file.
+for helper_name in "${required_helpers[@]}"; do
+    required_helper="$(dirname -- "$binary")/$helper_name"
+    [[ -f "$required_helper" && -x "$required_helper" ]] || die "Required helper missing next to compiled application: $required_helper"
+    install -m 755 -- "$required_helper" "$tmp/stage/$helper_name"
+done
 install -m 755 -- "$binary" "$tmp/stage/kconvert"
-install -m 755 -- "$pdf_helper" "$tmp/stage/kconvert-pdf-pages"
 if [[ -x "$helper" && -f "$helper" ]]; then
     install -m 755 -- "$helper" "$tmp/stage/kconvert-mesh3mf"
 fi
@@ -155,7 +158,9 @@ remove_old_optional() {
 }
 
 deploy "$tmp/stage/kconvert" "$bin_dir/kconvert" 755
-deploy "$tmp/stage/kconvert-pdf-pages" "$bin_dir/kconvert-pdf-pages" 755
+for helper_name in "${required_helpers[@]}"; do
+    deploy "$tmp/stage/$helper_name" "$bin_dir/$helper_name" 755
+done
 if [[ -e "$tmp/stage/kconvert-mesh3mf" ]]; then
     deploy "$tmp/stage/kconvert-mesh3mf" "$bin_dir/kconvert-mesh3mf" 755
 else
@@ -169,8 +174,11 @@ for name in "${menu_names[@]}"; do
 done
 deploy "$tmp/stage/install-origin" "$origin_file" 644
 success=yes
+if ! run_preset_hook --refresh-presets; then
+    printf 'KConvert: static installation succeeded, but pinned preset menus could not refresh. Open KConvert or run its --refresh-presets action to retry.\n' >&2
+fi
 refresh_kde
 printf '\nKConvert installed for the current user.\n'
-printf 'Right-click supported files in Dolphin or a Plasma Folder View desktop, then select Convert with KConvert or Compress with KConvert.\n'
+printf 'Right-click supported files in Dolphin or a Plasma Folder View desktop for conversion, compression, PDF/media tools, pinned presets or folder QR generation.\n'
 printf 'You can also launch KConvert from the application menu. Installed files persist after reboot; no background process or autostart is needed. If a running Plasma session caches the menu, reopen it or log out and back in.\n'
 report_optional_tools

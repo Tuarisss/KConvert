@@ -6,7 +6,7 @@ on:
       version:
         description: Exact source release version
         required: true
-        default: '0.1.2'
+        default: '0.3.0'
         type: string
       source_sha:
         description: Full, immutable source commit SHA (not a branch)

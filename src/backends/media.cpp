@@ -310,6 +310,7 @@ struct Probe {
     int width = 0, height = 0;
     double fps = 25.0;
     qint64 durationMs = 0;
+    QStringList streamTypes, streamSignatures;
 };
 
 Probe probeSource(const QString &source)
@@ -317,7 +318,7 @@ Probe probeSource(const QString &source)
     const auto result = runTool(tools().ffprobe,
         {QStringLiteral("-v"), QStringLiteral("error"),
          QStringLiteral("-protocol_whitelist"), QStringLiteral("file,pipe,crypto"),
-         QStringLiteral("-show_entries"), QStringLiteral("format=duration:stream=codec_type,channels,width,height,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation"),
+         QStringLiteral("-show_entries"), QStringLiteral("format=duration:stream=codec_type,codec_name,channels,width,height,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation"),
          QStringLiteral("-of"), QStringLiteral("json"), QStringLiteral("-i"), source}, 2500);
     const auto json = QJsonDocument::fromJson(result.output);
     if (!result.ok || !json.isObject())
@@ -334,6 +335,9 @@ Probe probeSource(const QString &source)
     for (const auto &raw : streams) {
         const auto stream = raw.toObject();
         const auto type = stream.value(QStringLiteral("codec_type")).toString();
+        const auto codec = stream.value(QStringLiteral("codec_name")).toString();
+        value.streamTypes.append(type);
+        value.streamSignatures.append(type + QLatin1Char(':') + codec);
         if (type == QStringLiteral("video")
             && stream.value(QStringLiteral("disposition")).toObject()
                 .value(QStringLiteral("attached_pic")).toInt() == 0) {
@@ -828,6 +832,277 @@ Plan buildAttempt(const QString &inputPath, const Definition &def, const QString
     return plan;
 }
 
+// Explicit editing tools are separate from conversion presets. In particular,
+// remuxing never falls back to re-encoding or quietly drops streams.
+struct Container {
+    QString extension, muxer;
+    bool video = false;
+};
+
+const QList<Container> &copyContainers()
+{
+    static const QList<Container> containers{
+        {QStringLiteral("mp4"), QStringLiteral("mp4"), true},
+        {QStringLiteral("mkv"), QStringLiteral("matroska"), true},
+        {QStringLiteral("webm"), QStringLiteral("webm"), true},
+        {QStringLiteral("mov"), QStringLiteral("mov"), true},
+        {QStringLiteral("m4v"), QStringLiteral("mp4"), true},
+        {QStringLiteral("avi"), QStringLiteral("avi"), true},
+        {QStringLiteral("ts"), QStringLiteral("mpegts"), true},
+        {QStringLiteral("mts"), QStringLiteral("mpegts"), true},
+        {QStringLiteral("m2ts"), QStringLiteral("mpegts"), true},
+        {QStringLiteral("mp3"), QStringLiteral("mp3"), false},
+        {QStringLiteral("m4a"), QStringLiteral("ipod"), false},
+        {QStringLiteral("ogg"), QStringLiteral("ogg"), false},
+        {QStringLiteral("wav"), QStringLiteral("wav"), false},
+        {QStringLiteral("flac"), QStringLiteral("flac"), false},
+        {QStringLiteral("aac"), QStringLiteral("adts"), false},
+    };
+    return containers;
+}
+
+Container containerFor(const QString &extension, SourceKind kind)
+{
+    for (const auto &container : copyContainers())
+        if (container.extension == extension && container.video == (kind == SourceKind::Video))
+            return container;
+    return {};
+}
+
+const Definition *trimDefinition(const QString &extension, SourceKind kind)
+{
+    const Definition *preferred = nullptr, *fallback = nullptr;
+    const bool video = kind == SourceKind::Video;
+    for (const auto &def : definitions()) {
+        if (def.video != video || def.gif)
+            continue;
+        if (def.extension == extension || (extension == QStringLiteral("m4v") && def.extension == QStringLiteral("mp4")))
+            preferred = &def;
+        if (def.extension == (video ? QStringLiteral("mp4") : QStringLiteral("wav")))
+            fallback = &def;
+    }
+    if (preferred && makeFormat(*preferred, false).available)
+        return preferred;
+    return fallback;
+}
+
+Format toolFormat(const QString &id, const QString &label, const Container &container)
+{
+    Format format;
+    format.id = id;
+    format.label = label;
+    format.extension = container.extension;
+    format.backend = QStringLiteral("media");
+    if (tools().ffmpeg.isEmpty())
+        format.unavailableReason = QStringLiteral("FFmpeg is not installed.");
+    else if (tools().ffprobe.isEmpty())
+        format.unavailableReason = QStringLiteral("ffprobe is required to validate this media operation.");
+    else if (container.extension.isEmpty())
+        format.unavailableReason = QStringLiteral("This source container is not supported by this media tool.");
+    else if (!tools().muxers.contains(container.muxer))
+        format.unavailableReason = QStringLiteral("The installed FFmpeg does not support the %1 output container.").arg(container.muxer);
+    format.available = format.unavailableReason.isEmpty();
+    return format;
+}
+
+QList<Format> toolFormats(const QString &source, SourceKind kind, const QString &targetId)
+{
+    QList<Format> result;
+    const auto extension = QFileInfo(source).suffix().toLower();
+    const bool video = kind == SourceKind::Video;
+    const auto sourceContainer = containerFor(extension, kind);
+    // Probing real duration is necessary for the trim UI. Other exact-target
+    // actions need only the muxer catalogue; probe the stream inventory at plan time.
+    if (targetId.isEmpty() || targetId == QStringLiteral("media:trim")) {
+        if (const auto def = trimDefinition(extension, kind)) {
+            const Container output{def->extension, def->muxer, video};
+            auto format = toolFormat(QStringLiteral("media:trim"),
+                (video ? QStringLiteral("Trim video (%1)") : QStringLiteral("Trim audio (%1)"))
+                    .arg(output.extension.toUpper()), output);
+            format.singleInput = true;
+            format.trimControl = true;
+            format.streamCopyControl = !sourceContainer.extension.isEmpty() && sourceContainer.muxer == output.muxer
+                && tools().muxers.contains(sourceContainer.muxer);
+            if (format.available) {
+                const auto encoding = makeFormat(*def, false);
+                if (!encoding.available) {
+                    format.available = false;
+                    format.unavailableReason = encoding.unavailableReason;
+                } else {
+                    const auto probe = probeSource(source);
+                    format.durationMs = probe.durationMs;
+                    if (!probe.valid || probe.durationMs <= 0 || (video ? probe.video == 0 : probe.audio == 0)) {
+                        format.available = false;
+                        format.unavailableReason = QStringLiteral("Cannot determine a valid media duration for trimming.");
+                    }
+                }
+            }
+            result.append(format);
+        }
+    }
+    if (video && (targetId.isEmpty() || targetId == QStringLiteral("media:remove-audio"))) {
+        auto format = toolFormat(QStringLiteral("media:remove-audio"),
+            sourceContainer.extension.isEmpty() ? QStringLiteral("Remove audio") :
+                QStringLiteral("Remove audio (%1)").arg(sourceContainer.extension.toUpper()), sourceContainer);
+        format.singleInput = true;
+        result.append(format);
+    }
+    static const QStringList videoTargets{QStringLiteral("mp4"), QStringLiteral("mkv"),
+        QStringLiteral("webm"), QStringLiteral("mov")};
+    static const QStringList audioTargets{QStringLiteral("m4a"), QStringLiteral("ogg"),
+        QStringLiteral("wav"), QStringLiteral("flac")};
+    const auto &targets = video ? videoTargets : audioTargets;
+    for (const auto &target : targets) {
+        const auto id = QStringLiteral("media:remux-") + target;
+        if (!targetId.isEmpty() && targetId != id)
+            continue;
+        result.append(toolFormat(id, QStringLiteral("Remux to %1 (no re-encode)").arg(target.toUpper()),
+                                 containerFor(target, kind)));
+    }
+    return result;
+}
+
+QString seconds(qint64 milliseconds)
+{
+    // Locale independent and exact to milliseconds.
+    return QStringLiteral("%1.%2").arg(milliseconds / 1000).arg(milliseconds % 1000, 3, 10, QLatin1Char('0'));
+}
+
+Plan toolPlan(const QString &source, const Format &requested, const Options &options, const QString &workDir)
+{
+    const auto sourceInfo = QFileInfo(source);
+    const auto kind = sourceKind(source);
+    if (!sourceInfo.isAbsolute() || !sourceInfo.isFile() || !sourceInfo.isReadable() || kind == SourceKind::Other)
+        return failed(QStringLiteral("Select a readable local audio or video file."));
+    const auto work = QFileInfo(workDir);
+    if (!work.isAbsolute() || !work.isDir() || !work.isWritable())
+        return failed(QStringLiteral("The private conversion directory is not available."));
+    const auto formats = toolFormats(source, kind, requested.id);
+    if (formats.size() != 1)
+        return failed(QStringLiteral("This media tool is not available for the source file."));
+    const auto format = formats.first();
+    if (!format.available)
+        return failed(format.unavailableReason);
+    if (options.targetBytes != 0 || options.allowDownscale || options.width != 0 || options.height != 0
+        || options.bitrateKbps != 0 || !options.codec.isEmpty() || options.hardwareAcceleration
+        || options.speedPreset != QStringLiteral("balanced"))
+        return failed(QStringLiteral("Size targets, custom encoders, resizing and bitrate controls are not supported by this media tool."));
+    const bool trim = format.trimControl;
+    const bool removeAudio = format.id == QStringLiteral("media:remove-audio");
+    if (!trim && (options.trimStartMs != 0 || options.trimEndMs != -1 || options.streamCopy))
+        return failed(QStringLiteral("Trim options may only be used with the Trim tool."));
+    if (trim && options.streamCopy && !format.streamCopyControl)
+        return failed(QStringLiteral("Fast stream-copy trimming is not supported for this source and output container."));
+
+    const auto probe = probeSource(source);
+    if (!probe.valid || (kind == SourceKind::Video ? probe.video == 0 : probe.audio == 0))
+        return failed(QStringLiteral("Cannot read the source media stream information with ffprobe."));
+    if (removeAudio && probe.audio == 0)
+        return failed(QStringLiteral("The video contains no audio to remove."));
+    const auto container = containerFor(format.extension, kind);
+    if (container.muxer.isEmpty())
+        return failed(QStringLiteral("Unknown media tool output container."));
+    qint64 trimDuration = 0;
+    if (trim) {
+        const qint64 end = options.trimEndMs == -1 ? probe.durationMs : options.trimEndMs;
+        if (probe.durationMs <= 0 || options.trimStartMs < 0 || options.trimStartMs >= probe.durationMs
+            || end <= options.trimStartMs || end > probe.durationMs)
+            return failed(QStringLiteral("Invalid trim range. Choose a start and end within the source duration."));
+        trimDuration = end - options.trimStartMs;
+    }
+    Plan plan;
+    plan.durationMs = trim ? trimDuration : probe.durationMs;
+    const QString prefix = trim ? QStringLiteral("trimmed.") :
+        (removeAudio ? QStringLiteral("without-audio.") : QStringLiteral("remuxed."));
+    plan.output = QDir(workDir).absoluteFilePath(prefix + format.extension);
+    if (QFileInfo::exists(plan.output) || QFileInfo(plan.output).isSymLink())
+        return failed(QStringLiteral("The private conversion output already exists."));
+
+    auto args = commonStart() + QStringList{QStringLiteral("-xerror")};
+    if (trim)
+        args += {QStringLiteral("-ss"), seconds(options.trimStartMs)};
+    args += localInput(sourceInfo.absoluteFilePath());
+    if (trim)
+        args += {QStringLiteral("-t"), seconds(trimDuration)};
+    const bool copy = !trim || options.streamCopy;
+    QStringList expectedStreams;
+    if (copy) {
+        args += {QStringLiteral("-map"), QStringLiteral("0")};
+        if (removeAudio)
+            args += {QStringLiteral("-map"), QStringLiteral("-0:a")};
+        args += {QStringLiteral("-c"), QStringLiteral("copy")};
+        for (qsizetype i = 0; i < probe.streamSignatures.size(); ++i)
+            if (!removeAudio || probe.streamTypes[i] != QStringLiteral("audio"))
+                expectedStreams.append(probe.streamSignatures[i]);
+        expectedStreams.sort();
+        if (trim) {
+            args += {QStringLiteral("-avoid_negative_ts"), QStringLiteral("make_zero")};
+            plan.warnings.append(QStringLiteral("Fast stream-copy trim preserves encoded streams, but the start depends on keyframes and is not guaranteed exact. Use accurate trim for precise cuts."));
+        } else {
+            plan.warnings.append(QStringLiteral("Streams are copied without re-encoding. If the destination container cannot store every selected stream, the operation fails instead of dropping streams."));
+        }
+    } else {
+        const auto def = trimDefinition(QFileInfo(source).suffix().toLower(), kind);
+        if (!def || !makeFormat(*def, false).available)
+            return failed(QStringLiteral("No compatible encoder is available for accurate trimming."));
+        Options encode;
+        encode.quality = 90;
+        const auto codec = tools().first(def->codecs);
+        if (def->video) {
+            args += {QStringLiteral("-map"), QStringLiteral("0:V:0"), QStringLiteral("-map"), QStringLiteral("0:a:0?")};
+            if ((probe.width % 2) != 0 || (probe.height % 2) != 0)
+                args += {QStringLiteral("-vf"), scaleFilter(encode, true)};
+            args += videoEncoding(codec, encode);
+            if (probe.audio > 0)
+                args += audioEncoding(tools().first(def->companionAudio), encode, probe.channels);
+        } else {
+            args += {QStringLiteral("-map"), QStringLiteral("0:a:0")};
+            args += audioEncoding(codec, encode, probe.channels);
+        }
+        if (probe.video > 1 || probe.audio > 1 || probe.subtitles > 0 || probe.others > 0)
+            plan.warnings.append(QStringLiteral("Accurate trim re-encodes the first main video and audio streams. Additional streams, subtitles and cover art are omitted."));
+        else
+            plan.warnings.append(QStringLiteral("Accurate trimming re-encodes the media; the cut is limited by the source frame/sample timing."));
+    }
+    if (trim) {
+        args += {QStringLiteral("-map_metadata"), QStringLiteral("0"), QStringLiteral("-map_chapters"), QStringLiteral("-1")};
+        plan.warnings.append(QStringLiteral("Original chapter timestamps are not retained in a trimmed clip."));
+    } else {
+        args += metadataArgs(true);
+    }
+    if (container.muxer == QStringLiteral("mp4") || container.muxer == QStringLiteral("mov") || container.muxer == QStringLiteral("ipod"))
+        args += {QStringLiteral("-movflags"), QStringLiteral("+faststart")};
+    args += {QStringLiteral("-f"), container.muxer, plan.output};
+    plan.commands = {{tools().ffmpeg, args, workDir}};
+    plan.verifyOutput = [expectedStreams, copy, trim, trimDuration, probe, kind](const QString &output) {
+        const auto actual = probeSource(output);
+        if (!actual.valid || (kind == SourceKind::Video ? actual.video == 0 : actual.audio == 0))
+            return QStringLiteral("The output could not be verified as valid media.");
+        if (copy) {
+            auto actualStreams = actual.streamSignatures;
+            actualStreams.sort();
+            if (expectedStreams != actualStreams)
+                return QStringLiteral("The output stream inventory does not match the requested lossless operation. No file was published.");
+        } else if (kind == SourceKind::Video && probe.audio > 0 && actual.audio == 0) {
+            return QStringLiteral("The trimmed output is missing the expected audio stream.");
+        }
+        if (trim) {
+            // Container durations may include frame rounding, audio packet
+            // padding, and timestamp shifts. Fast copy can begin at a previous
+            // keyframe; reject large duration deviations rather than publishing
+            // a clip with a wildly different length.
+            const qint64 frameTolerance = kind == SourceKind::Video ? qCeil(2000.0 / probe.fps) : 0;
+            const qint64 tolerance = copy ? qMax(frameTolerance, qBound(qint64(150), trimDuration / 3, qint64(1000)))
+                                          : qMax(qint64(125), frameTolerance);
+            if (actual.durationMs <= 0 || qAbs(actual.durationMs - trimDuration) > tolerance)
+                return copy ? QStringLiteral("The stream-copy trim differs too much from the requested duration. Use accurate trimming instead.")
+                    : QStringLiteral("The trimmed media duration does not match the requested range.");
+        }
+        return QString();
+    };
+    return plan;
+}
+
 } // namespace
 
 QList<Format> mediaFormats(const QString &source, const QString &targetId)
@@ -846,12 +1121,16 @@ QList<Format> mediaFormats(const QString &source, const QString &targetId)
         // only hardware that successfully completed a real encoder probe.
         result.append(makeFormat(def, targetId.isEmpty()));
     }
+    result += toolFormats(source, kind, targetId);
     return result;
 }
 
 Plan mediaPlan(const QString &source, const Format &format, const Options &options,
                const QString &workDir)
 {
+    if (format.id == QStringLiteral("media:trim") || format.id == QStringLiteral("media:remove-audio")
+        || format.id.startsWith(QStringLiteral("media:remux-")))
+        return toolPlan(source, format, options, workDir);
     const Definition *definition = nullptr;
     for (const auto &def : definitions()) {
         if (def.id == format.id) {

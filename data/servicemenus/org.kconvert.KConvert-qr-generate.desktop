@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Service
+Name=KConvert
+MimeType=inode/directory;
+X-KDE-Submenu=QR tools with KConvert
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file,desktop
+X-KDE-MaxNumberOfUrls=1
+Actions=kconvertQrGenerate;
+
+[Desktop Action kconvertQrGenerate]
+Name=Generate QR code from clipboard...
+Icon=org.kconvert.KConvert
+Exec=kconvert --generate-qr -- %U

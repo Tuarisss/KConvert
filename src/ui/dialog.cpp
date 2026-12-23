@@ -1,4 +1,6 @@
 #include "dialog.h"
+#include "presets.h"
+#include "qr_generate.h"
 
 #include "../core/backend.h"
 #include "../core/queue.h"
@@ -28,6 +30,7 @@
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QPlainTextEdit>
+#include <QRegularExpression>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
@@ -44,6 +47,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace kconvert {
 namespace {
@@ -103,6 +107,85 @@ bool allPdfPages(const Format *format)
     return format && format->folderOutput && format->id.startsWith(QStringLiteral("docmesh:pdf-all-"));
 }
 
+bool splitPdf(const Format *format)
+{
+    return format && format->id == QStringLiteral("pdftools:split");
+}
+
+bool mergePdfs(const Format *format)
+{
+    return format && format->id == QStringLiteral("pdftools:merge");
+}
+
+bool compressPdf(const Format *format)
+{
+    return format && format->id == QStringLiteral("pdftools:compress");
+}
+
+bool rotatePdf(const Format *format)
+{
+    return format && format->pageSelection && format->id.startsWith(QStringLiteral("pdftools:rotate"));
+}
+
+// Keep the user-entered order and reject duplicate/overlapping ranges without
+// having to enumerate a potentially huge list of pages.
+bool normalizePageRange(const QString &input, QString &output)
+{
+    output.clear();
+    if (input.trimmed().isEmpty())
+        return true;
+    static const QRegularExpression page(QStringLiteral("^([1-9][0-9]{0,8})(?:\\s*-\\s*([1-9][0-9]{0,8}))?$"));
+    QList<QPair<int, int>> ranges;
+    QStringList parts;
+    for (const auto &token : input.split(QLatin1Char(','))) {
+        const auto match = page.match(token.trimmed());
+        if (!match.hasMatch()) return false;
+        const int first = match.captured(1).toInt();
+        const int last = match.captured(2).isEmpty() ? first : match.captured(2).toInt();
+        if (last < first) return false;
+        ranges.append({first, last});
+        parts.append(first == last ? QString::number(first)
+                                   : QStringLiteral("%1-%2").arg(first).arg(last));
+    }
+    std::sort(ranges.begin(), ranges.end());
+    for (qsizetype i = 1; i < ranges.size(); ++i)
+        if (ranges.at(i).first <= ranges.at(i-1).second)
+            return false;
+    output = parts.join(QLatin1Char(','));
+    return true;
+}
+
+QString displayTime(qint64 ms)
+{
+    if (ms < 0) return {};
+    return QStringLiteral("%1:%2:%3.%4").arg(ms / 3600000)
+        .arg(ms / 60000 % 60, 2, 10, QLatin1Char('0'))
+        .arg(ms / 1000 % 60, 2, 10, QLatin1Char('0'))
+        .arg(ms % 1000, 3, 10, QLatin1Char('0'));
+}
+
+// Accept hh:mm:ss.mmm, mm:ss.mmm or decimal seconds. Integer milliseconds
+// are derived directly from text, avoiding cumulative floating-point errors.
+bool parseTime(const QString &input, qint64 &ms)
+{
+    const QString text = input.trimmed();
+    static const QRegularExpression clock(QStringLiteral("^(?:([0-9]{1,6}):)?([0-9]{1,6}):([0-5][0-9])(?:\\.([0-9]{1,3}))?$"));
+    static const QRegularExpression seconds(QStringLiteral("^([0-9]{1,9})(?:\\.([0-9]{1,3}))?$"));
+    auto fraction = [](QString value) { return value.leftJustified(3, QLatin1Char('0')).toInt(); };
+    auto match = clock.match(text);
+    if (match.hasMatch()) {
+        const qint64 hours = match.captured(1).toLongLong();
+        const qint64 minutes = match.captured(2).toLongLong();
+        if (!match.captured(1).isEmpty() && minutes >= 60) return false;
+        ms = hours * 3600000 + minutes * 60000 + match.captured(3).toInt() * 1000 + fraction(match.captured(4));
+        return true;
+    }
+    match = seconds.match(text);
+    if (!match.hasMatch()) return false;
+    ms = match.captured(1).toLongLong() * 1000 + fraction(match.captured(2));
+    return true;
+}
+
 class TargetSizeSpinBox final : public QDoubleSpinBox {
 public:
     using QDoubleSpinBox::QDoubleSpinBox;
@@ -127,6 +210,7 @@ struct SavedPreset {
     QString name;
     QString formatId;
     Options options;
+    bool pinned = false;
 };
 
 class ConvertDialog final : public QDialog {
@@ -159,6 +243,12 @@ public:
             ? QStringLiteral("Choose the maximum size for each output. Results are saved beside the originals.")
             : QStringLiteral("Choose the output format and settings. Originals are never overwritten.")));
         heading->addLayout(titlePanel, 1);
+        generateQr_ = new QPushButton(themeIcon(QStringLiteral("view-barcode-qr")), QStringLiteral("Generate QR"));
+        generateQr_->setObjectName(QStringLiteral("generateQr"));
+        generateQr_->setToolTip(QStringLiteral("Create a QR code from text or the clipboard."));
+        generateQr_->setVisible(!targetSizeOnly_);
+        heading->addWidget(generateQr_, 0, Qt::AlignTop);
+        connect(generateQr_, &QPushButton::clicked, this, [] { runGenerateQr(); });
         root->addLayout(heading);
 
         // A splitter allows compact displays to prioritise either the batch or the settings.
@@ -203,6 +293,8 @@ public:
             refreshSelectionButtons();
         });
         connect(files_, &QTreeWidget::itemSelectionChanged, this, [this] { refreshSelectionButtons(); });
+        connect(moveUp_, &QPushButton::clicked, this, [this] { moveSelected(-1); });
+        connect(moveDown_, &QPushButton::clicked, this, [this] { moveSelected(1); });
         connect(format_, &QComboBox::currentIndexChanged, this, [this](int) {
             requestedPreset_.clear();
             {
@@ -222,6 +314,11 @@ public:
         });
         connect(savePreset_, &QPushButton::clicked, this, [this] { saveCurrentPreset(); });
         connect(removePreset_, &QPushButton::clicked, this, [this] { removeCurrentPreset(); });
+        connect(pinPreset_, &QPushButton::clicked, this, [this] { togglePinnedPreset(); });
+        connect(pageRange_, &QLineEdit::textChanged, this, [this] { refreshToolValidation(); });
+        connect(trimStart_, &QLineEdit::textChanged, this, [this] { refreshToolValidation(); });
+        connect(trimEnd_, &QLineEdit::textChanged, this, [this] { refreshToolValidation(); });
+        connect(streamCopy_, &QCheckBox::toggled, this, [this] { refreshToolValidation(); });
         connect(saveQuick_, &QPushButton::clicked, this, [this] { saveQuickDefaults(); });
         connect(resetQuick_, &QPushButton::clicked, this, [this] { resetQuickDefaults(); });
         connect(limitSize_, &QCheckBox::toggled, this, [this] { refreshFormatOptions(); });
@@ -256,9 +353,17 @@ public:
         });
 
         connect(&queue_, &ConversionQueue::itemStarted, this, [this](int index, int total, const QString &source) {
-            if (auto *item = files_->topLevelItem(index))
-                setItemStatus(item, QStringLiteral("Converting…"), themeIcon(QStringLiteral("document-save-as")));
-            status_->setText(QStringLiteral("Converting %1 of %2: %3").arg(index + 1).arg(total).arg(fileName(source)));
+            if (aggregateRun_) {
+                for (int i = 0; i < files_->topLevelItemCount(); ++i)
+                    setItemStatus(files_->topLevelItem(i), QStringLiteral("Combining…"), themeIcon(QStringLiteral("document-save-as")));
+                status_->setText(aggregatePdfRun_
+                    ? QStringLiteral("Combining %1 PDFs into one PDF…").arg(files_->topLevelItemCount())
+                    : QStringLiteral("Combining %1 images into one PDF…").arg(files_->topLevelItemCount()));
+            } else {
+                if (auto *item = files_->topLevelItem(index))
+                    setItemStatus(item, QStringLiteral("Converting…"), themeIcon(QStringLiteral("document-save-as")));
+                status_->setText(QStringLiteral("Converting %1 of %2: %3").arg(index + 1).arg(total).arg(fileName(source)));
+            }
             active_->setRange(0, 0);
             active_->setVisible(true);
         });
@@ -288,7 +393,7 @@ public:
                     qint64 bytes = 0;
                     for (const auto &entry : entries)
                         bytes += entry.size();
-                    const QString count = allPdfPages(currentFormat())
+                    const QString count = (allPdfPages(currentFormat()) || splitPdf(currentFormat()))
                         ? QStringLiteral("%1 %2").arg(entries.size()).arg(entries.size() == 1 ? QStringLiteral("page") : QStringLiteral("pages"))
                         : QStringLiteral("%1 %2").arg(entries.size()).arg(entries.size() == 1 ? QStringLiteral("file") : QStringLiteral("files"));
                     exactSize = QStringLiteral("%1, %2 bytes").arg(count, numbers.toString(bytes));
@@ -304,6 +409,15 @@ public:
                         files_->setColumnHidden(ResultSizeColumn, false);
                     }
                 }
+                if (aggregateRun_) {
+                    // One published PDF, not a result per source. Only show its size once,
+                    // but associate all inputs with the same output for Open output folder.
+                    for (int i = 1; i < files_->topLevelItemCount(); ++i) {
+                        auto *included = files_->topLevelItem(i);
+                        setItemStatus(included, QStringLiteral("Included"), themeIcon(QStringLiteral("dialog-positive")), output);
+                        included->setData(NameColumn, OutputRole, output);
+                    }
+                }
                 lastOutput_ = output;
                 appendLog(exactSize.isEmpty()
                     ? QStringLiteral("Created: %1").arg(output)
@@ -315,14 +429,21 @@ public:
                                   themeIcon(wasCancelled ? QStringLiteral("media-playback-stop") : QStringLiteral("dialog-error")),
                                   error);
                 }
-                appendLog(QStringLiteral("%1: %2").arg(fileName(source), error.isEmpty() ? QStringLiteral("No output was produced.") : error));
+                if (aggregateRun_) {
+                    for (int i = 1; i < files_->topLevelItemCount(); ++i)
+                        setItemStatus(files_->topLevelItem(i), wasCancelled ? QStringLiteral("Cancelled") : QStringLiteral("Failed"),
+                                      themeIcon(wasCancelled ? QStringLiteral("media-playback-stop") : QStringLiteral("dialog-error")),
+                                      error);
+                }
+                appendLog(QStringLiteral("%1: %2").arg(aggregateRun_ ? QStringLiteral("Merged PDF") : fileName(source), error.isEmpty() ? QStringLiteral("No output was produced.") : error));
             }
             refreshSelectionButtons();
         });
         connect(&queue_, &ConversionQueue::progress, this, [this](int completed, int total) {
             progress_->setRange(0, qMax(1, total));
             progress_->setValue(qBound(0, completed, qMax(1, total)));
-            progress_->setFormat(QStringLiteral("%1 / %2 files").arg(completed).arg(total));
+            progress_->setFormat(aggregateRun_ ? QStringLiteral("%1 / %2 PDF").arg(completed).arg(total)
+                                                : QStringLiteral("%1 / %2 files").arg(completed).arg(total));
         });
         connect(&queue_, &ConversionQueue::logMessage, this, [this](const QString &text) { appendLog(text); });
         connect(&queue_, &ConversionQueue::finished, this, [this](int succeeded, int failed, int cancelled) {
@@ -331,13 +452,22 @@ public:
                 for (int i = 0; i < files_->topLevelItemCount(); ++i) {
                     auto *item = files_->topLevelItem(i);
                     if (item->text(StatusColumn) == QStringLiteral("Waiting") ||
-                        item->text(StatusColumn) == QStringLiteral("Converting…")) {
+                        item->text(StatusColumn) == QStringLiteral("Converting…") ||
+                        item->text(StatusColumn) == QStringLiteral("Combining…")) {
                         setItemStatus(item, QStringLiteral("Cancelled"), themeIcon(QStringLiteral("media-playback-stop")));
                     }
                 }
             }
-            status_->setText(QStringLiteral("Finished: %1 succeeded, %2 failed, %3 cancelled.")
-                                 .arg(succeeded).arg(failed).arg(cancelled));
+            if (aggregateRun_ && succeeded == 1)
+                status_->setText(aggregatePdfRun_
+                    ? QStringLiteral("Finished: 1 PDF created from %1 PDFs.").arg(files_->topLevelItemCount())
+                    : QStringLiteral("Finished: 1 PDF created from %1 images.").arg(files_->topLevelItemCount()));
+            else if (aggregateRun_)
+                status_->setText(cancelled > 0 ? QStringLiteral("Finished: PDF creation cancelled.")
+                                              : QStringLiteral("Finished: PDF creation failed."));
+            else
+                status_->setText(QStringLiteral("Finished: %1 succeeded, %2 failed, %3 cancelled.")
+                                     .arg(succeeded).arg(failed).arg(cancelled));
             appendLog(status_->text());
             cancelling_ = false;
             setBusy(false);
@@ -426,9 +556,21 @@ private:
         add_ = new QPushButton(themeIcon(QStringLiteral("list-add")), QStringLiteral("Add files…"));
         remove_ = new QPushButton(themeIcon(QStringLiteral("list-remove")), QStringLiteral("Remove selected"));
         remove_->setEnabled(false);
+        moveUp_ = new QPushButton(themeIcon(QStringLiteral("go-up")), QStringLiteral("Up"));
+        moveDown_ = new QPushButton(themeIcon(QStringLiteral("go-down")), QStringLiteral("Down"));
+        moveUp_->setObjectName(QStringLiteral("moveImageUp"));
+        moveDown_->setObjectName(QStringLiteral("moveImageDown"));
+        moveUp_->setAccessibleName(QStringLiteral("Move selected file up"));
+        moveDown_->setAccessibleName(QStringLiteral("Move selected file down"));
+        moveUp_->setToolTip(QStringLiteral("Move selected file earlier in the PDF"));
+        moveDown_->setToolTip(QStringLiteral("Move selected file later in the PDF"));
+        moveUp_->hide();
+        moveDown_->hide();
         fileCount_ = plainLabel(QStringLiteral("No files selected"));
         actions->addWidget(add_);
         actions->addWidget(remove_);
+        actions->addWidget(moveUp_);
+        actions->addWidget(moveDown_);
         actions->addStretch();
         actions->addWidget(fileCount_);
         layout->addLayout(actions);
@@ -459,6 +601,7 @@ private:
         format_->setAccessibleName(QStringLiteral("Output format"));
         form->addRow(QStringLiteral("Convert to:"), format_);
         formatMessage_ = plainLabel();
+        formatMessage_->setObjectName(QStringLiteral("formatMessage"));
         form->addRow(formatMessage_);
 
         presetField_ = new QWidget;
@@ -477,6 +620,17 @@ private:
         presetMessage_ = plainLabel();
         form->addRow(presetMessage_);
         presetMessage_->hide();
+
+        pinField_ = new QWidget;
+        auto *pinLayout = new QHBoxLayout(pinField_);
+        pinLayout->setContentsMargins(0, 0, 0, 0);
+        pinStatus_ = plainLabel(QStringLiteral("Save a preset first"));
+        pinPreset_ = new QPushButton(themeIcon(QStringLiteral("bookmark-new")), QStringLiteral("Pin to context menu"));
+        pinPreset_->setObjectName(QStringLiteral("pinContextPreset"));
+        pinPreset_->setToolTip(QStringLiteral("Pin the selected saved preset (not unsaved changes) to the KConvert Presets menu. Outputs always go beside originals."));
+        pinLayout->addWidget(pinStatus_, 1);
+        pinLayout->addWidget(pinPreset_);
+        form->addRow(QStringLiteral("Context menu:"), pinField_);
 
         quickField_ = new QWidget;
         auto *quickLayout = new QHBoxLayout(quickField_);
@@ -541,6 +695,33 @@ private:
         targetHint_->setObjectName(QStringLiteral("targetSizeHint"));
         form->addRow(targetHint_);
 
+        pageRange_ = new QLineEdit;
+        pageRange_->setObjectName(QStringLiteral("pdfPageRange"));
+        pageRange_->setAccessibleName(QStringLiteral("PDF page range"));
+        pageRange_->setPlaceholderText(QStringLiteral("All pages (or 1,3-5)"));
+        pageRange_->setMaxLength(1024);
+        form->addRow(QStringLiteral("Pages:"), pageRange_);
+
+        trimStart_ = new QLineEdit;
+        trimStart_->setObjectName(QStringLiteral("trimStartTime"));
+        trimStart_->setAccessibleName(QStringLiteral("Trim start time"));
+        trimStart_->setText(QStringLiteral("0:00:00.000"));
+        trimStart_->setMaxLength(24);
+        trimEnd_ = new QLineEdit;
+        trimEnd_->setObjectName(QStringLiteral("trimEndTime"));
+        trimEnd_->setAccessibleName(QStringLiteral("Trim end time"));
+        trimEnd_->setPlaceholderText(QStringLiteral("End of media"));
+        trimEnd_->setMaxLength(24);
+        form->addRow(QStringLiteral("Start time:"), trimStart_);
+        form->addRow(QStringLiteral("End time:"), trimEnd_);
+        streamCopy_ = new QCheckBox(QStringLiteral("Fast stream copy (keyframe-based, no re-encoding)"));
+        streamCopy_->setObjectName(QStringLiteral("trimStreamCopy"));
+        streamCopy_->setToolTip(QStringLiteral("Fast stream copy can start on a nearby keyframe. Leave off for an accurate encoded trim (limited by frame/sample timing)."));
+        form->addRow(QStringLiteral("Trim mode:"), streamCopy_);
+        toolHint_ = plainLabel();
+        toolHint_->setObjectName(QStringLiteral("toolOptionsHint"));
+        form->addRow(toolHint_);
+
         // Optional rows are shown according to the actual selected format's capabilities.
         quality_ = new QSpinBox;
         quality_->setRange(1, 100);
@@ -570,6 +751,7 @@ private:
         form->addRow(QStringLiteral("Resize:"), resize_);
 
         metadata_ = new QCheckBox(QStringLiteral("Keep metadata where supported"));
+        metadata_->setObjectName(QStringLiteral("keepMetadata"));
         metadata_->setChecked(true);
         metadata_->setToolTip(QStringLiteral("Some output formats cannot preserve all source metadata. Turn this off to strip optional metadata."));
         form->addRow(QStringLiteral("Metadata:"), metadata_);
@@ -618,6 +800,7 @@ private:
         pathRow->addWidget(browse_);
         destLayout->addLayout(pathRow);
         destinationMessage_ = plainLabel();
+        destinationMessage_->setObjectName(QStringLiteral("destinationMessage"));
         destLayout->addWidget(destinationMessage_);
         layout->addWidget(destinationGroup_);
         if (targetSizeOnly_)
@@ -637,6 +820,7 @@ private:
         layout->addWidget(status_);
 
         progress_ = new QProgressBar;
+        progress_->setObjectName(QStringLiteral("batchProgress"));
         progress_->setRange(0, 1);
         progress_->setValue(0);
         progress_->setFormat(QStringLiteral("No conversions started"));
@@ -720,6 +904,27 @@ private:
         refreshSelectionButtons();
     }
 
+    void moveSelected(int delta)
+    {
+        if (busy_ || queue_.isRunning() || !currentFormat() || !currentFormat()->aggregateOutput)
+            return;
+        const auto selection = files_->selectedItems();
+        if (selection.size() != 1)
+            return;
+        const int from = files_->indexOfTopLevelItem(selection.first());
+        const int to = from + delta;
+        if (from < 0 || to < 0 || to >= files_->topLevelItemCount())
+            return;
+        auto *item = files_->takeTopLevelItem(from);
+        files_->insertTopLevelItem(to, item);
+        files_->setCurrentItem(item);
+        item->setSelected(true);
+        files_->scrollToItem(item);
+        // Re-evaluate the ordered selection, preserving the chosen format ID.
+        refreshFormats();
+        refreshSelectionButtons();
+    }
+
     int formatIndexFor(const QString &preset) const
     {
         if (preset.isEmpty())
@@ -744,11 +949,19 @@ private:
         const auto selected = sources();
         formats_ = selected.isEmpty() ? QList<Format>() : commonFormats(selected);
         if (targetSizeOnly_)
-            formats_.removeIf([](const Format &format) { return !format.sizeTarget || format.folderOutput; });
+            formats_.removeIf([](const Format &format) { return !format.sizeTarget || format.folderOutput || format.aggregateOutput; });
         const QSignalBlocker blocker(format_);
         format_->clear();
         for (const auto &candidate : formats_) {
-            const QString label = candidate.available ? candidate.label : candidate.label + QStringLiteral(" (unavailable)");
+            QString label = mergePdfs(&candidate)
+                ? QStringLiteral("Merge selected PDFs (in list order)")
+                : candidate.aggregateOutput
+                ? QStringLiteral("One PDF from selected images (in list order)")
+                : candidate.id == QStringLiteral("image:pdf")
+                    ? QStringLiteral("PDF (one file per image)")
+                    : candidate.label;
+            if (!candidate.available)
+                label += QStringLiteral(" (unavailable)");
             format_->addItem(label, candidate.id);
             format_->setItemData(format_->count() - 1,
                                  candidate.available
@@ -797,17 +1010,36 @@ private:
                 label->setVisible(visible);
             field->setVisible(visible);
         };
+        const bool mandatoryCap = compressPdf(selected);
+        if (mandatoryCap != forcedCapActive_) {
+            const QSignalBlocker blocker(limitSize_);
+            if (mandatoryCap) {
+                capBeforeForced_ = limitSize_->isChecked();
+                limitSize_->setChecked(true);
+            } else {
+                limitSize_->setChecked(targetSizeOnly_ || capBeforeForced_);
+            }
+            forcedCapActive_ = mandatoryCap;
+        } else if (mandatoryCap && !limitSize_->isChecked()) {
+            const QSignalBlocker blocker(limitSize_);
+            limitSize_->setChecked(true);
+        }
         const bool capped = limitSize_->isChecked();
-        const bool sizeSupported = selected && selected->sizeTarget && !selected->folderOutput;
+        const bool sizeSupported = selected && selected->sizeTarget && !selected->folderOutput && !selected->aggregateOutput;
         const bool folderOutput = selected && selected->folderOutput;
+        const bool aggregate = selected && selected->aggregateOutput;
         showRow(presetField_, !targetSizeOnly_);
+        showRow(pinField_, !targetSizeOnly_);
         if (targetSizeOnly_)
             presetMessage_->hide();
         showRow(quickField_, !targetSizeOnly_);
-        showRow(limitSize_, !targetSizeOnly_ && (sizeSupported || capped || folderOutput));
-        limitSize_->setEnabled(!targetSizeOnly_ && (sizeSupported || capped));
-        limitSize_->setToolTip(folderOutput
-            ? QStringLiteral("Strict file-size limits cannot be applied to multi-page folders. Choose first-page JPEG for a single-file limit.")
+        showRow(limitSize_, !targetSizeOnly_ && (sizeSupported || capped || folderOutput || aggregate));
+        limitSize_->setEnabled(!targetSizeOnly_ && !mandatoryCap && (sizeSupported || capped));
+        limitSize_->setToolTip(mandatoryCap
+            ? QStringLiteral("PDF compression requires a maximum size. Image quality and interactive features may be reduced.")
+            : folderOutput
+            ? QStringLiteral("A strict file-size limit cannot be applied to a multi-page folder.")
+            : aggregate ? QStringLiteral("A strict size limit is not supported for merged PDFs.")
             : QStringLiteral("Compress each file so its output is no larger than your chosen limit. If this is impossible, no output is saved."));
         showRow(targetRow_, capped && sizeSupported);
         showRow(allowDownscale_, capped && sizeSupported && selected->sizeTargetDownscale);
@@ -825,6 +1057,15 @@ private:
         showRow(codec_, !targetSizeOnly_ && selected && selected->codec);
         showRow(acceleration_, !targetSizeOnly_ && !capped && selected && selected->acceleration);
         showRow(speed_, selected && selected->speedControl);
+        const bool pages = selected && selected->pageSelection;
+        const bool trim = selected && selected->trimControl;
+        showRow(pageRange_, !targetSizeOnly_ && pages);
+        showRow(trimStart_, !targetSizeOnly_ && trim);
+        showRow(trimEnd_, !targetSizeOnly_ && trim);
+        showRow(streamCopy_, !targetSizeOnly_ && trim && selected->streamCopyControl);
+        toolHint_->setVisible(!targetSizeOnly_ && (pages || trim));
+        if (trim)
+            trimEnd_->setPlaceholderText(QStringLiteral("End of media (%1)").arg(displayTime(selected->durationMs)));
 
         const QString oldCodec = codec_->currentData().toString();
         {
@@ -853,19 +1094,85 @@ private:
             formatMessage_->setText(selected->unavailableReason.isEmpty()
                                         ? QStringLiteral("Required converter is not installed or does not support this format.")
                                         : selected->unavailableReason);
+        else if (mergePdfs(selected))
+            formatMessage_->setText(capped
+                ? QStringLiteral("Turn off the size limit to merge the selected PDFs.")
+                : QStringLiteral("Merge every page in each PDF, in the file list order. Use Up/Down to reorder. Signatures, forms and metadata may not be preserved."));
+        else if (aggregate)
+            formatMessage_->setText(capped
+                ? QStringLiteral("Turn off the size limit to combine these images into one PDF.")
+                : QStringLiteral("All selected images become pages of one PDF, in the order shown above. Select an image and use Up/Down to reorder."));
+        else if (selected->id == QStringLiteral("image:pdf"))
+            formatMessage_->setText(QStringLiteral("Each selected image becomes a separate PDF file."));
         else if (allPdfPages(selected))
             formatMessage_->setText(capped
                 ? QStringLiteral("All PDF pages will be exported as separate images. Turn off the size limit to export the folder, or choose first-page JPEG.")
                 : QStringLiteral("All PDF pages will be exported as separate images in a new folder. A strict size limit is not supported for the whole folder."));
+        else if (splitPdf(selected))
+            formatMessage_->setText(QStringLiteral("Each PDF page becomes a separate PDF in a new folder. Signatures, forms and metadata may not be preserved."));
+        else if (rotatePdf(selected))
+            formatMessage_->setText(QStringLiteral("Rotate the chosen PDF pages clockwise without re-encoding page content. Signatures and interactive features may change."));
+        else if (compressPdf(selected))
+            formatMessage_->setText(QStringLiteral("Compress PDF to a strict maximum size. Images may be reduced in quality and interactive features may change; no larger result is saved."));
+        else if (selected->trimControl)
+            formatMessage_->setText(QStringLiteral("Trim this media file using start and end times. Accurate encoded trim is the default (limited by frame/sample timing)."));
+        else if (selected->id.startsWith(QStringLiteral("media:remux-")))
+            formatMessage_->setText(QStringLiteral("Change the container without re-encoding. An incompatible stream will prevent conversion."));
+        else if (selected->id == QStringLiteral("media:remove-audio"))
+            formatMessage_->setText(QStringLiteral("Remove audio without re-encoding the video stream."));
         else if (firstPdfPage(selected))
             formatMessage_->setText(QStringLiteral("Only the first PDF page is rendered as one image."));
+        else if (selected->id == QStringLiteral("docmesh:pdf-docx"))
+            formatMessage_->setText(QStringLiteral("Editable extracted text only. Original page layout, images and scanned text recognition (OCR) are not preserved."));
+        else if (selected->id == QStringLiteral("docmesh:pdf-text"))
+            formatMessage_->setText(QStringLiteral("Extracts editable text from the PDF. Scanned pages are not recognized (no OCR)."));
         else
             formatMessage_->setText(QStringLiteral("Ready to convert locally."));
 
         format_->setEnabled(!queue_.isRunning() && !formats_.isEmpty());
-        savePreset_->setEnabled(!queue_.isRunning() && available && (!capped || sizeSupported));
+        refreshToolValidation();
         refreshQuickDefaults();
         refreshDestination();
+    }
+
+    bool toolOptionsValid() const
+    {
+        const auto *selected = currentFormat();
+        if (!selected) return false;
+        if (selected->singleInput && files_->topLevelItemCount() != 1) return false;
+        if (selected->pageSelection) {
+            QString normalized;
+            if (!normalizePageRange(pageRange_->text(), normalized)) return false;
+        }
+        if (selected->trimControl) {
+            qint64 start = 0, end = selected->durationMs;
+            if (!parseTime(trimStart_->text(), start) ||
+                (!trimEnd_->text().trimmed().isEmpty() && !parseTime(trimEnd_->text(), end)) ||
+                start < 0 || end <= start || selected->durationMs <= 0 || end > selected->durationMs)
+                return false;
+        }
+        return true;
+    }
+
+    void refreshToolValidation()
+    {
+        const auto *selected = currentFormat();
+        if (selected && selected->pageSelection)
+            toolHint_->setText(toolOptionsValid()
+                ? QStringLiteral("Leave empty to rotate all pages, or enter 1,3-5. Out-of-range pages are rejected.")
+                : QStringLiteral("Enter positive page numbers or ascending ranges (for example 1,3-5), without duplicates."));
+        else if (selected && selected->trimControl)
+            toolHint_->setText(!toolOptionsValid()
+                ? QStringLiteral("Enter a valid start and later end within %1. Use hh:mm:ss.mmm or seconds.").arg(displayTime(selected->durationMs))
+                : selected->streamCopyControl && streamCopy_->isChecked()
+                    ? QStringLiteral("Fast stream copy is limited to keyframes; exact start is not guaranteed. Total duration: %1.").arg(displayTime(selected->durationMs))
+                    : QStringLiteral("Accurate encoded trim (frame/sample timing). Total duration: %1. Use hh:mm:ss.mmm or seconds.").arg(displayTime(selected->durationMs)));
+        else
+            toolHint_->clear();
+        const bool capOk = !limitSize_->isChecked() ||
+            (selected && selected->sizeTarget && !selected->folderOutput && !selected->aggregateOutput);
+        savePreset_->setEnabled(!busy_ && !queue_.isRunning() && selected && selected->available && capOk && toolOptionsValid());
+        refreshConvertButton();
     }
 
     void updateTargetValue()
@@ -894,10 +1201,12 @@ private:
         if (!targetHint_)
             return;
         const auto *selected = currentFormat();
-        if (!selected || !selected->sizeTarget || selected->folderOutput) {
+        if (!selected || !selected->sizeTarget || selected->folderOutput || selected->aggregateOutput) {
             targetHint_->setText(selected && selected->folderOutput
                 ? QStringLiteral("A multi-page output folder cannot use a strict size limit. Turn it off or select first-page JPEG.")
-                : QStringLiteral("Choose a supported format to use a size limit."));
+                : selected && selected->aggregateOutput
+                    ? QStringLiteral("Merged PDFs cannot use a strict size limit. Turn it off to combine images.")
+                    : QStringLiteral("Choose a supported format to use a size limit."));
             return;
         }
         const QString count = QLocale(QLocale::English, QLocale::UnitedStates).toString(targetBytes_);
@@ -906,6 +1215,8 @@ private:
             message += QStringLiteral(" Automatic downscaling is off.");
         if (selected->acceleration)
             message += QStringLiteral(" Size limits use software encoding for more predictable bitrate control.");
+        if (compressPdf(selected))
+            message += QStringLiteral(" PDF compression may reduce images and change interactive features.");
         if (targetSizeOnly_ && selected->quality)
             message += QStringLiteral(" Maximum quality: 85%.");
         if (firstPdfPage(selected))
@@ -919,7 +1230,7 @@ private:
         const auto *selected = currentFormat();
         if (!selected)
             return options;
-        const bool capped = limitSize_->isChecked() && selected->sizeTarget && !selected->folderOutput;
+        const bool capped = limitSize_->isChecked() && selected->sizeTarget && !selected->folderOutput && !selected->aggregateOutput;
         if (selected->quality && !targetSizeOnly_)
             options.quality = quality_->value();
         if (selected->resize && !targetSizeOnly_) {
@@ -940,6 +1251,14 @@ private:
             options.targetBytes = targetBytes_;
             options.allowDownscale = selected->sizeTargetDownscale && allowDownscale_->isChecked();
         }
+        if (selected->pageSelection)
+            normalizePageRange(pageRange_->text(), options.pageRange);
+        if (selected->trimControl) {
+            parseTime(trimStart_->text(), options.trimStartMs);
+            if (!trimEnd_->text().trimmed().isEmpty())
+                parseTime(trimEnd_->text(), options.trimEndMs);
+            options.streamCopy = selected->streamCopyControl && streamCopy_->isChecked();
+        }
         return options;
     }
 
@@ -956,8 +1275,22 @@ private:
         const bool isCustom = custom_->isChecked();
         destination_->setEnabled(isCustom && !queue_.isRunning());
         browse_->setEnabled(!queue_.isRunning());
-        const bool pages = allPdfPages(currentFormat());
-        if (!isCustom)
+        const auto *selected = currentFormat();
+        const bool pages = allPdfPages(selected) || splitPdf(selected);
+        const bool aggregate = selected && selected->aggregateOutput;
+        beside_->setText(mergePdfs(selected) ? QStringLiteral("Next to the first PDF in the list")
+            : aggregate ? QStringLiteral("Next to the first image in the list") : QStringLiteral("Next to each original file"));
+        custom_->setText(aggregate ? QStringLiteral("Choose a folder for the merged PDF") : QStringLiteral("Choose a folder for all converted files"));
+        const QString mergedName = aggregate && files_->topLevelItemCount() > 0
+            ? QFileInfo(files_->topLevelItem(0)->data(NameColumn, SourceRole).toString()).completeBaseName() + QStringLiteral("-merged.pdf")
+            : QString();
+        if (!isCustom && aggregate)
+            destinationMessage_->setText(mergePdfs(selected)
+                ? QStringLiteral("One PDF (%1) will be saved next to the first source PDF. Existing files are never replaced.").arg(mergedName)
+                : QStringLiteral("One PDF (%1) will be saved next to the first image. Existing files are never replaced.").arg(mergedName));
+        else if (isCustom && aggregate && destinationValid())
+            destinationMessage_->setText(QStringLiteral("One PDF (%1) will be saved here with a unique name.").arg(mergedName));
+        else if (!isCustom)
             destinationMessage_->setText(pages
                 ? QStringLiteral("Each PDF gets a new folder beside it (Report.pdf → Report-pages). Existing folders are never replaced.")
                 : QStringLiteral("Results are saved beside their source files using unique names."));
@@ -976,23 +1309,36 @@ private:
             return;
         const auto *selected = currentFormat();
         const bool capped = limitSize_->isChecked();
-        convert_->setText(capped ? QStringLiteral("Compress") : QStringLiteral("Convert"));
-        convert_->setEnabled(!queue_.isRunning() && files_->topLevelItemCount() > 0 &&
-                             selected && selected->available && (!capped || (selected->sizeTarget && !selected->folderOutput)) &&
-                             (!capped || targetBytes_ > 0) && destinationValid());
+        convert_->setText(selected && selected->aggregateOutput ? QStringLiteral("Create PDF")
+            : selected && selected->trimControl ? QStringLiteral("Trim")
+            : splitPdf(selected) ? QStringLiteral("Split PDF")
+            : rotatePdf(selected) ? QStringLiteral("Rotate PDF")
+            : capped ? QStringLiteral("Compress") : QStringLiteral("Convert"));
+        convert_->setEnabled(!busy_ && !queue_.isRunning() && files_->topLevelItemCount() > 0 &&
+                             selected && selected->available && (!selected->aggregateOutput || files_->topLevelItemCount() > 1) &&
+                             (!capped || (selected->sizeTarget && !selected->folderOutput && !selected->aggregateOutput)) &&
+                             (!capped || targetBytes_ > 0) && destinationValid() && toolOptionsValid());
     }
 
     void refreshSelectionButtons()
     {
-        const bool busy = queue_.isRunning();
+        const bool busy = busy_ || queue_.isRunning();
         const int count = files_->topLevelItemCount();
         fileCount_->setText(count == 1 ? QStringLiteral("1 file") : QStringLiteral("%1 files").arg(count));
         // A context-menu entry starts with selected files; a standalone invocation
         // may not, so retain a way to add files in the compact window if needed.
         if (targetSizeOnly_)
             add_->setVisible(count == 0);
-        remove_->setEnabled(!busy && !files_->selectedItems().isEmpty());
+        const auto selection = files_->selectedItems();
+        remove_->setEnabled(!busy && !selection.isEmpty());
+        const bool aggregate = currentFormat() && currentFormat()->aggregateOutput;
+        moveUp_->setVisible(aggregate);
+        moveDown_->setVisible(aggregate);
+        const int row = selection.size() == 1 ? files_->indexOfTopLevelItem(selection.first()) : -1;
+        moveUp_->setEnabled(!busy && aggregate && row > 0);
+        moveDown_->setEnabled(!busy && aggregate && row >= 0 && row + 1 < count);
         removePreset_->setEnabled(!busy && presets_->currentIndex() > 0);
+        refreshPinState();
         openOutput_->setEnabled(!lastOutput_.isEmpty());
         openOutput_->setVisible(!targetSizeOnly_ || !lastOutput_.isEmpty());
         refreshConvertButton();
@@ -1008,6 +1354,11 @@ private:
     void setBusy(bool busy)
     {
         // Keep the batch list selectable, but disable operations that alter the queue.
+        busy_ = busy;
+        generateQr_->setEnabled(!busy);
+        pinPreset_->setEnabled(false);
+        moveUp_->setEnabled(false);
+        moveDown_->setEnabled(false);
         add_->setEnabled(!busy);
         remove_->setEnabled(!busy && !files_->selectedItems().isEmpty());
         settingsPanel_->setEnabled(!busy);
@@ -1034,10 +1385,13 @@ private:
             return;
         const auto *selected = currentFormat();
         const auto batch = sources();
-        if (!selected || !selected->available || batch.isEmpty() ||
-            (limitSize_->isChecked() && (!selected->sizeTarget || selected->folderOutput)))
+        if (!selected || !selected->available || batch.isEmpty() || !toolOptionsValid() ||
+            (selected->aggregateOutput && batch.size() < 2) ||
+            (limitSize_->isChecked() && (!selected->sizeTarget || selected->folderOutput || selected->aggregateOutput)))
             return;
         const Format output = *selected;
+        aggregateRun_ = output.aggregateOutput;
+        aggregatePdfRun_ = mergePdfs(&output);
         const Options options = currentOptions();
         const QString destination = !targetSizeOnly_ && custom_->isChecked() ? QDir::cleanPath(destination_->text()) : QString();
         if (targetSizeOnly_ && options.targetBytes > 0) {
@@ -1067,10 +1421,13 @@ private:
         progress_->show();
         details_->show();
         log_->clear();
-        status_->setText(QStringLiteral("Preparing %1 file(s)…").arg(batch.size()));
-        progress_->setRange(0, batch.size());
+        status_->setText(aggregatePdfRun_ ? QStringLiteral("Preparing %1 PDFs for one PDF…").arg(batch.size())
+                                      : aggregateRun_ ? QStringLiteral("Preparing %1 images for one PDF…").arg(batch.size())
+                                      : QStringLiteral("Preparing %1 file(s)…").arg(batch.size()));
+        progress_->setRange(0, aggregateRun_ ? 1 : batch.size());
         progress_->setValue(0);
-        progress_->setFormat(QStringLiteral("0 / %1 files").arg(batch.size()));
+        progress_->setFormat(aggregateRun_ ? QStringLiteral("0 / 1 PDF") : QStringLiteral("0 / %1 files").arg(batch.size()));
+        active_->setFormat(aggregateRun_ ? QStringLiteral("Creating PDF: %p%") : QStringLiteral("Current file: %p%"));
         cancelling_ = false;
         closeAfterFinish_ = false;
         setBusy(true);
@@ -1084,7 +1441,8 @@ private:
             return;
         cancelling_ = true;
         cancel_->setEnabled(false);
-        status_->setText(QStringLiteral("Cancelling… Completed files will be kept."));
+        status_->setText(aggregateRun_ ? QStringLiteral("Cancelling PDF creation…")
+                                      : QStringLiteral("Cancelling… Completed files will be kept."));
         queue_.cancel();
     }
 
@@ -1125,6 +1483,11 @@ private:
             p.options.targetBytes = qBound<qint64>(0, settings.value(QStringLiteral("targetBytes"), 0).toLongLong(), MaxTargetBytes);
             p.options.allowDownscale = settings.value(QStringLiteral("allowDownscale"), false).toBool();
             p.options.speedPreset = settings.value(QStringLiteral("speedPreset"), QStringLiteral("balanced")).toString();
+            p.options.pageRange = settings.value(QStringLiteral("pageRange")).toString();
+            p.options.trimStartMs = settings.value(QStringLiteral("trimStartMs"), 0).toLongLong();
+            p.options.trimEndMs = settings.value(QStringLiteral("trimEndMs"), -1).toLongLong();
+            p.options.streamCopy = settings.value(QStringLiteral("streamCopy"), false).toBool();
+            p.pinned = settings.value(QStringLiteral("pinned"), false).toBool();
             if (!p.name.isEmpty() && !p.formatId.isEmpty())
                 presets.append(p);
             settings.endGroup();
@@ -1146,6 +1509,7 @@ private:
         const int index = presets_->findData(selectKey);
         presets_->setCurrentIndex(index < 0 ? 0 : index);
         removePreset_->setEnabled(presets_->currentIndex() > 0);
+        refreshPinState();
         setPresetMessage({});
     }
 
@@ -1192,7 +1556,11 @@ private:
         if (preset.options.targetBytes > 0)
             setTargetBytes(preset.options.targetBytes);
         allowDownscale_->setChecked(preset.options.allowDownscale);
-        limitSize_->setChecked(preset.options.targetBytes > 0);
+        pageRange_->setText(preset.options.pageRange);
+        trimStart_->setText(displayTime(preset.options.trimStartMs));
+        trimEnd_->setText(displayTime(preset.options.trimEndMs));
+        streamCopy_->setChecked(preset.options.streamCopy);
+        limitSize_->setChecked(preset.options.targetBytes > 0 || compressPdf(currentFormat()));
         refreshFormatOptions();
         setPresetMessage(codecIndex < 0 && !preset.options.codec.isEmpty()
                                     ? QStringLiteral("Preset applied, but its codec is unavailable here. Auto codec selected.")
@@ -1202,7 +1570,8 @@ private:
     void saveCurrentPreset()
     {
         const auto *selected = currentFormat();
-        if (!selected || !selected->available || (limitSize_->isChecked() && (!selected->sizeTarget || selected->folderOutput)))
+        if (!selected || !selected->available || !toolOptionsValid() ||
+            (limitSize_->isChecked() && (!selected->sizeTarget || selected->folderOutput || selected->aggregateOutput)))
             return;
         bool accepted = false;
         const QString name = QInputDialog::getText(this, QStringLiteral("Save preset"), QStringLiteral("Preset name:"),
@@ -1241,6 +1610,13 @@ private:
         settings.setValue(QStringLiteral("targetBytes"), options.targetBytes);
         settings.setValue(QStringLiteral("allowDownscale"), options.allowDownscale);
         settings.setValue(QStringLiteral("speedPreset"), options.speedPreset);
+        settings.setValue(QStringLiteral("pageRange"), options.pageRange);
+        settings.setValue(QStringLiteral("trimStartMs"), options.trimStartMs);
+        settings.setValue(QStringLiteral("trimEndMs"), options.trimEndMs);
+        settings.setValue(QStringLiteral("streamCopy"), options.streamCopy);
+        const bool wasPinned = settings.value(QStringLiteral("pinned"), false).toBool();
+        if (wasPinned && !canPinPresetFormat(selected->id))
+            settings.setValue(QStringLiteral("pinned"), false);
         settings.endGroup();
         settings.endGroup();
         settings.sync();
@@ -1249,28 +1625,88 @@ private:
             return;
         }
         loadPresets(key);
-        setPresetMessage(QStringLiteral("Preset saved."));
+        QString error;
+        if (wasPinned && !refreshPinnedPresetMenus(error))
+            setPresetMessage(QStringLiteral("Preset saved, but its context menu could not be updated: %1").arg(error));
+        else
+            setPresetMessage(wasPinned && !canPinPresetFormat(selected->id)
+                ? QStringLiteral("Preset saved; this tool cannot be pinned, so its quick action was removed.")
+                : QStringLiteral("Preset saved."));
+    }
+
+    void refreshPinState()
+    {
+        const auto key = presets_->currentData().toString();
+        if (key.isEmpty()) {
+            pinPreset_->setText(QStringLiteral("Pin to context menu"));
+            pinPreset_->setEnabled(false);
+            pinStatus_->setText(QStringLiteral("Save a preset first"));
+            return;
+        }
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("UserPresets"));
+        settings.beginGroup(key);
+        const bool pinned = !key.isEmpty() && settings.value(QStringLiteral("pinned"), false).toBool();
+        const bool eligible = !key.isEmpty() && canPinPresetFormat(settings.value(QStringLiteral("format")).toString());
+        pinPreset_->setText(pinned ? QStringLiteral("Unpin from context menu") : QStringLiteral("Pin to context menu"));
+        pinPreset_->setEnabled(!busy_ && !queue_.isRunning() && (eligible || pinned));
+        pinStatus_->setText(key.isEmpty() ? QStringLiteral("Save a preset first")
+            : pinned ? QStringLiteral("In KConvert Presets")
+            : eligible ? QStringLiteral("Not pinned") : QStringLiteral("This tool cannot be pinned"));
+    }
+
+    void togglePinnedPreset()
+    {
+        if (busy_ || queue_.isRunning()) return;
+        const auto key = presets_->currentData().toString();
+        if (key.isEmpty()) return;
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("UserPresets"));
+        settings.beginGroup(key);
+        const bool old = settings.value(QStringLiteral("pinned"), false).toBool();
+        if (!old && !canPinPresetFormat(settings.value(QStringLiteral("format")).toString())) return;
+        settings.setValue(QStringLiteral("pinned"), !old);
+        settings.sync();
+        QString error;
+        if (settings.status() != QSettings::NoError || !refreshPinnedPresetMenus(error)) {
+            settings.setValue(QStringLiteral("pinned"), old);
+            settings.sync();
+            QString ignored;
+            refreshPinnedPresetMenus(ignored);
+            setPresetMessage(QStringLiteral("Could not update the context menu. %1").arg(error));
+        } else {
+            setPresetMessage(old ? QStringLiteral("Preset unpinned; your saved settings are unchanged.")
+                : QStringLiteral("Pinned in KConvert Presets. Context actions convert immediately beside the original files."));
+        }
+        refreshPinState();
     }
 
     void refreshQuickDefaults()
     {
         const auto *selected = currentFormat();
         bool enabled = false;
+        const bool aggregate = selected && selected->aggregateOutput;
+        const bool tool = selected && (selected->trimControl || selected->pageSelection || selected->id.startsWith(QStringLiteral("pdftools:")) ||
+                                       selected->id.startsWith(QStringLiteral("media:remux-")) || selected->id == QStringLiteral("media:remove-audio"));
         if (selected) {
             QSettings settings;
             settings.beginGroup(QStringLiteral("QuickDefaults"));
             settings.beginGroup(selected->id);
             enabled = settings.value(QStringLiteral("enabled"), false).toBool();
         }
-        quickStatus_->setText(limitSize_->isChecked()
+        quickStatus_->setText(aggregate ? QStringLiteral("No quick options for merged PDF")
+            : tool ? QStringLiteral("Tool-specific options") : limitSize_->isChecked()
             ? QStringLiteral("Separate from size presets")
             : enabled ? QStringLiteral("Saved defaults") : QStringLiteral("Standard defaults"));
-        quickStatus_->setToolTip(enabled
+        quickStatus_->setToolTip(aggregate
+            ? QStringLiteral("Use Up/Down in the file list to change the order for this conversion.")
+            : enabled
             ? QStringLiteral("Quick actions for this format use your saved options and always save next to each original file.")
             : QStringLiteral("Quick actions use the standard conversion options and save next to each original file."));
         const bool capped = limitSize_->isChecked();
-        saveQuick_->setEnabled(!queue_.isRunning() && selected && selected->available && !capped);
-        saveQuick_->setToolTip(capped
+        saveQuick_->setEnabled(!queue_.isRunning() && selected && selected->available && !capped && !aggregate && !tool);
+        saveQuick_->setToolTip(aggregate ? QStringLiteral("File order is set by the selected files, not a saved setting.")
+            : tool ? QStringLiteral("Use a named preset or set tool options for each conversion.") : capped
             ? QStringLiteral("Turn off the size limit to save ordinary quick action defaults. Use a named preset to save a custom size limit.")
             : QStringLiteral("Use these ordinary format options for quick actions. Results are saved beside the source files."));
         resetQuick_->setEnabled(!queue_.isRunning() && selected && enabled);
@@ -1279,7 +1715,10 @@ private:
     void saveQuickDefaults()
     {
         const auto *selected = currentFormat();
-        if (!selected || !selected->available || queue_.isRunning() || limitSize_->isChecked())
+        if (!selected || !selected->available || queue_.isRunning() || limitSize_->isChecked() ||
+            selected->aggregateOutput || selected->trimControl || selected->pageSelection ||
+            selected->id.startsWith(QStringLiteral("pdftools:")) || selected->id.startsWith(QStringLiteral("media:remux-")) ||
+            selected->id == QStringLiteral("media:remove-audio"))
             return;
         const auto options = currentOptions();
         QSettings settings;
@@ -1342,7 +1781,11 @@ private:
             return;
         }
         loadPresets();
-        setPresetMessage(QStringLiteral("Preset removed."));
+        QString error;
+        if (!refreshPinnedPresetMenus(error))
+            setPresetMessage(QStringLiteral("Preset removed, but a context menu could not be updated: %1").arg(error));
+        else
+            setPresetMessage(QStringLiteral("Preset removed."));
     }
 
     QString requestedPreset_;
@@ -1354,12 +1797,20 @@ private:
     ConversionQueue queue_;
     bool cancelling_ = false;
     bool closeAfterFinish_ = false;
+    bool busy_ = false;
+    bool aggregateRun_ = false;
+    bool aggregatePdfRun_ = false;
+    bool forcedCapActive_ = false;
+    bool capBeforeForced_ = false;
+    QPushButton *generateQr_ = nullptr;
 
     QGroupBox *batchPanel_ = nullptr;
     QWidget *settingsPanel_ = nullptr;
     QTreeWidget *files_ = nullptr;
     QPushButton *add_ = nullptr;
     QPushButton *remove_ = nullptr;
+    QPushButton *moveUp_ = nullptr;
+    QPushButton *moveDown_ = nullptr;
     QLabel *fileCount_ = nullptr;
 
     QFormLayout *form_ = nullptr;
@@ -1367,6 +1818,9 @@ private:
     QLabel *formatMessage_ = nullptr;
     QWidget *presetField_ = nullptr;
     QWidget *quickField_ = nullptr;
+    QWidget *pinField_ = nullptr;
+    QPushButton *pinPreset_ = nullptr;
+    QLabel *pinStatus_ = nullptr;
     QComboBox *presets_ = nullptr;
     QPushButton *savePreset_ = nullptr;
     QPushButton *removePreset_ = nullptr;
@@ -1380,6 +1834,11 @@ private:
     QComboBox *targetUnit_ = nullptr;
     QCheckBox *allowDownscale_ = nullptr;
     QLabel *targetHint_ = nullptr;
+    QLineEdit *pageRange_ = nullptr;
+    QLineEdit *trimStart_ = nullptr;
+    QLineEdit *trimEnd_ = nullptr;
+    QCheckBox *streamCopy_ = nullptr;
+    QLabel *toolHint_ = nullptr;
 
     QSpinBox *quality_ = nullptr;
     QWidget *resize_ = nullptr;
