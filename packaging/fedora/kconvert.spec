@@ -77,7 +77,7 @@ build/kconvert --version
 %{_datadir}/applications/org.kconvert.KConvert.desktop
 %{_datadir}/icons/hicolor/scalable/apps/org.kconvert.KConvert.svg
 %{_datadir}/metainfo/org.kconvert.KConvert.metainfo.xml
-%{_datadir}/kio/servicemenus/org.kconvert.KConvert-*.desktop
+%attr(0755,root,root) %{_datadir}/kio/servicemenus/org.kconvert.KConvert-*.desktop
 
 %changelog
 * Thu Dec 24 2026 KConvert Contributors - 0.3.0-1

@@ -19,7 +19,7 @@ export LC_ALL=C LANG=C KCONVERT_BUILD_JOBS=2 CMAKE_BUILD_PARALLEL_LEVEL=2
 export DEBIAN_FRONTEND=noninteractive
 case "$flavor" in
   arch)
-    pacman -Syu --noconfirm --needed cmake ninja qt6-base kio extra-cmake-modules \
+    pacman -Syu --noconfirm --needed base-devel cmake ninja qt6-base kio extra-cmake-modules \
       imagemagick ffmpeg poppler qpdf ghostscript qrencode lib3mf libzip zxing-cpp desktop-file-utils dbus namcap
     useradd -m builder
     chown -R builder:builder /work/out

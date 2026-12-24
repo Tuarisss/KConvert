@@ -1,8 +1,8 @@
-# KDE Store listing draft
+# KDE Store listing
 
 - **Name:** KConvert — Local File Converter and Compressor
 - **Category:** Dolphin Service Menus
-- **Development version:** 0.3.0 (not submitted)
+- **Version:** 0.3.0
 - **License:** GPL-3.0-or-later
 - **Compatibility:** KDE Plasma 6 / KDE Frameworks 6 on Linux
 - **Language:** English
@@ -10,20 +10,16 @@
 
 ## Description
 
-Right-click files in Dolphin or the Plasma Folder View desktop to convert or compress locally. Quick actions start immediately; **Convert with options...** opens batch conversion, settings, presets, progress and cancellation. No account, uploads or background process. Originals and existing outputs are preserved.
+KConvert is a local file converter for KDE Plasma and Dolphin. Right-click to convert and compress images, documents, audio, video and 3D meshes, merge/split/rotate PDFs, trim or remux media, pin custom presets, and copy or generate QR codes. Originals stay untouched; optional local engines determine format support.
 
-- Images and supported RAW: JPEG, PNG, WebP, AVIF, HEIC, TIFF, BMP, GIF, JPEG XL, ICO, individual or merged PDF.
-- PDFs: first/all pages to PNG/JPEG, TXT and editable text-only DOCX (no OCR or layout recreation); merge 2–100 in order, split into single-page PDFs, rotate pages and strict-cap PDF compression. Structural tools do not rasterize pages, but metadata/forms/signatures may not survive. Compression may reduce image quality; qpdf/Ghostscript are optional engines.
-- Word/ODT/RTF (plain TXT input in options), Excel/ODS/CSV and PowerPoint/ODP: PDF and same-family conversions. CSV exports first-sheet values, not formulas/formatting.
-- Audio and video: common FFmpeg formats, including GIF; trim one file, remove video audio, compatible remux without re-encoding, strict per-file compression where supported.
-- Geometry-only STL, OBJ, PLY and optional 3MF.
-- **Copy QR / barcode content:** local decoding of up to 32 raster images. Copy plain text or choose among multiple distinct codes; never open a URL or execute content automatically. Requires a build with ZXing-C++. **Generate QR code from clipboard...** reads the clipboard only after explicit invocation and saves a local PNG using qrencode. The app asks for a destination and confirmation; the folder action saves directly in that folder. No automatic clipboard reading, URL opening or commands.
-- Pin saved compatible conversion presets in **KConvert Presets** for direct menu access; unpin removes the action and settings survive uninstall.
+- Images and RAW: JPEG, PNG, WebP, PDF, ICO and other supported image formats; merge images into PDF.
+- Documents: PDF pages, TXT, editable text-only DOCX; Word/ODT/RTF, Excel/ODS/CSV, PowerPoint/ODP and PDF tools.
+- Media: MP4, MKV, WebM, GIF, MP3, Ogg, WAV, FLAC, M4A and more; trim, remove video audio or compatible remux.
+- Strict size caps for JPEG, MP4, MP3 and PDF; custom limits and pinned presets.
+- Local QR/barcode copying and explicit clipboard-to-QR generation. Clipboard content is never opened or executed.
 
-JPEG compression presets: 50 KB, 100 KB, 1 MB, 5 MB, 10 MB, plus a custom size. The two small presets may resize; other quick presets do not resize. MP4/MP3/PDF presets: 1, 5, 10 MB; PDF may reduce image quality. Limits are enforced; an oversized result is never published. Supported formats depend on installed engines and codecs; RAW support varies by camera and decoder.
+PDF-to-DOCX extracts text, not layout or OCR. CSV export includes first-sheet values only. PDF compression may reduce image quality; stream-copy trims are keyframe-limited.
 
 ## Installation
 
-The Store archive builds KConvert from included local source with C++20, Qt 6 and KF6 KIO development packages, then installs user-local service menus and the application launcher. It requests no administrative privileges, downloads no remote binary and needs no autostart entry. Use the README's distribution-specific dependency suggestions to enable optional engines including qpdf, Ghostscript, qrencode and ZXing-C++ before building. Native binary packages, when verified and released for a matching distribution, avoid compilation.
-
-This draft is not a submitted or published Store listing. Only real screenshots from a tested Plasma session may accompany the listing.
+Use the KDE Store source installer for a per-user installation (C++20, CMake, Qt 6 and KF6 KIO development packages required), or download a matching native package from https://github.com/Tuarisss/KConvert/releases/tag/v0.3.0. Optional engines include ImageMagick, FFmpeg, LibreOffice, Poppler, qpdf, Ghostscript and qrencode. QR reading requires a build with ZXing-C++ support. No automatic root request or background service.
